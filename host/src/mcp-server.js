@@ -1,6 +1,7 @@
 import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import fsp from "node:fs/promises";
 import net from "node:net";
+import os from "node:os";
 import path from "node:path";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
@@ -14,6 +15,8 @@ export const CALL_TIMEOUT_MS = 30_000;
 export const BATCH_TIMEOUT_MS = 90_000;
 export const HANDSHAKE_TIMEOUT_MS = 5_000;
 export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
+export const TITLE_TAIL_BYTES = 1024 * 1024;
+const CUSTOM_TITLE = /"customTitle":("(?:[^"\\]|\\.)*")/g;
 export const NOT_CONNECTED_MESSAGE = "Firefox extension not connected — is Firefox running with the Claude Code Bridge for Firefox add-on installed, and has `npx @llyfn/claude-in-firefox install` been run?";
 const UNVERIFIED_HOST_MESSAGE = "The process serving the bridge pipe could not prove that it holds the key in pipe-key, so another program may be using the pipe name.";
 
@@ -31,6 +34,7 @@ function provesKey(proof, key, nonce) {
 export class BridgeClient {
   #address;
   #key;
+  #label;
   #platform;
   #handshakeTimeoutMs;
   #socket = null;
@@ -38,9 +42,10 @@ export class BridgeClient {
   #pending = new Map();
   #nextId = 1;
 
-  constructor({ address, key = null, sessionId, platform = process.platform, handshakeTimeoutMs = HANDSHAKE_TIMEOUT_MS }) {
+  constructor({ address, key = null, label = null, sessionId, platform = process.platform, handshakeTimeoutMs = HANDSHAKE_TIMEOUT_MS }) {
     this.#address = typeof address === "function" ? address : () => address;
     this.#key = typeof key === "function" ? key : () => key;
+    this.#label = typeof label === "function" ? label : () => label;
     this.#platform = platform;
     this.#handshakeTimeoutMs = handshakeTimeoutMs;
     this.sessionId = sessionId;
@@ -111,7 +116,8 @@ export class BridgeClient {
       pending.resolve({ content: msg.content, isError: !!msg.isError });
     });
     const nonce = key ? randomBytes(32).toString("hex") : undefined;
-    socket.write(encode({ type: "hello", sessionId: this.sessionId, nonce }));
+    const label = await Promise.resolve().then(this.#label).catch(() => null);
+    socket.write(encode({ type: "hello", sessionId: this.sessionId, label: typeof label === "string" && label ? label : undefined, nonce }));
     if (key) {
       const timer = setTimeout(() => welcome(null), this.#handshakeTimeoutMs);
       const reply = await welcomed;
@@ -193,8 +199,48 @@ export function createMcpServer({ bridge }) {
   return server;
 }
 
+/**
+ * Names the Claude Code chat this server runs for, so Firefox can show it on the session's tab group.
+ * Claude Code passes CLAUDE_CODE_SESSION_ID to its MCP servers and keeps rewriting the chat's title into the
+ * transcript `<config dir>/projects/<project>/<session id>.jsonl` as `"customTitle"` records.
+ * @param {{ env?: NodeJS.ProcessEnv, cwd?: string, homeDir?: string }} [options]
+ * @returns {Promise<string | null>} the newest title within the last TITLE_TAIL_BYTES of the transcript; when there is
+ *   none, the name of the working folder; null outside Claude Code.
+ */
+export async function sessionLabel({ env = process.env, cwd = process.cwd(), homeDir = os.homedir() } = {}) {
+  const id = env.CLAUDE_CODE_SESSION_ID;
+  if (!id) return null;
+  if (/^[\w-]+$/.test(id)) {
+    const projects = path.join(env.CLAUDE_CONFIG_DIR || path.join(homeDir, ".claude"), "projects");
+    for (const dir of await fsp.readdir(projects).catch(() => [])) {
+      const title = await lastTitle(path.join(projects, dir, `${id}.jsonl`));
+      if (title) return title;
+    }
+  }
+  return path.basename(cwd) || null;
+}
+
+/**
+ * Reads the last `"customTitle"` value in the final TITLE_TAIL_BYTES of a transcript.
+ * @param {string} file
+ * @returns {Promise<string | null>} the title, or null when the file is missing or holds none there.
+ */
+async function lastTitle(file) {
+  const handle = await fsp.open(file).catch(() => null);
+  if (!handle) return null;
+  try {
+    const { size } = await handle.stat();
+    const length = Math.min(size, TITLE_TAIL_BYTES);
+    const { buffer } = await handle.read(Buffer.alloc(length), 0, length, size - length);
+    const last = [...buffer.toString("utf8").matchAll(CUSTOM_TITLE)].at(-1);
+    return last ? JSON.parse(last[1]).trim() || null : null;
+  } finally {
+    await handle.close();
+  }
+}
+
 export async function runMcpServer() {
-  const bridge = new BridgeClient({ address: () => bridgeAddress(), key: () => bridgeKey(), sessionId: randomUUID() });
+  const bridge = new BridgeClient({ address: () => bridgeAddress(), key: () => bridgeKey(), label: () => sessionLabel(), sessionId: randomUUID() });
   await createMcpServer({ bridge }).connect(new StdioServerTransport());
   process.stdin.on("end", () => process.exit(0));
 }

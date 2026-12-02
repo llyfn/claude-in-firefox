@@ -1,7 +1,7 @@
 import test, { describe } from "node:test";
 import assert from "node:assert/strict";
 import { createPresence } from "../../extension/background/presence.js";
-import { NEEDS_GROUPS_MESSAGE, NO_SESSION_MESSAGE, createSessions } from "../../extension/background/sessions.js";
+import { MAX_NAME_CHARS, NEEDS_GROUPS_MESSAGE, NO_SESSION_MESSAGE, createSessions } from "../../extension/background/sessions.js";
 
 function fakeApi({ groups: groupsEnabled = true, noGroupApi = false } = {}) {
   let nextTab = 1;
@@ -280,6 +280,34 @@ test("status and stop state change the label, and a stopped session keeps the st
   assert.equal(group(), "Claude · abcd · stopped");
   await sessions.setStopped(ID, false);
   assert.equal(group(), "Claude · abcd");
+});
+
+test("a session named after its chat shows the name, follows renames and drops it on close", async () => {
+  const { api, windows, groups } = fakeApi();
+  const sessions = createSessions(api);
+  const group = () => [...groups.values()][0].title;
+  await sessions.name(ID, "  Handoff:\n ping  ");
+  const ctx = await sessions.context(ID, { createIfEmpty: true });
+  assert.equal(group(), "Claude · Handoff: ping");
+  assert.equal(windows.get(ctx.windowId).titlePreface, "Claude · Handoff: ping — ");
+  await sessions.setStatus(ID, "busy");
+  await sessions.name(ID, "Renamed");
+  assert.equal(group(), "Claude · Renamed · working");
+  await sessions.name(ID, " ");
+  assert.equal(group(), "Claude · Renamed · working");
+  await sessions.close(ID);
+  await sessions.context(ID, { createIfEmpty: true });
+  assert.equal([...groups.values()].at(-1).title, "Claude · abcd");
+});
+
+test("a long name is cut to MAX_NAME_CHARS characters without splitting an emoji", async () => {
+  const { api, groups } = fakeApi();
+  const sessions = createSessions(api);
+  await sessions.name(ID, `🪪 ${"x".repeat(60)}`);
+  await sessions.context(ID, { createIfEmpty: true });
+  const name = [...groups.values()][0].title.slice("Claude · ".length);
+  assert.equal([...name].length, MAX_NAME_CHARS);
+  assert.ok(name.startsWith("🪪 x") && name.endsWith("x…"));
 });
 
 test("tab changes since the last report are described once", async () => {

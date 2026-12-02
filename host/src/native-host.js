@@ -21,14 +21,15 @@ export async function startNativeHost({ input, output, address, key = null, plat
 
   const server = net.createServer((socket) => {
     const clientId = nextClientId++;
-    const client = { socket, sessionId: null };
+    const client = { socket, sessionId: null, label: undefined };
     clients.set(clientId, client);
     onMessages(socket, (msg) => {
       if (msg.type === "hello") {
         client.sessionId = msg.sessionId;
+        client.label = typeof msg.label === "string" ? msg.label : undefined;
         if (key && typeof msg.nonce === "string") socket.write(encode({ type: "welcome", proof: bridgeProof(key, msg.nonce) }));
       } else if (msg.type === "call" && client.sessionId) {
-        toFirefox({ type: "call", id: `${clientId}:${msg.id}`, sessionId: client.sessionId, tool: msg.tool, args: msg.args });
+        toFirefox({ type: "call", id: `${clientId}:${msg.id}`, sessionId: client.sessionId, label: client.label, tool: msg.tool, args: msg.args });
       }
     });
     socket.on("error", () => {});

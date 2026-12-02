@@ -70,6 +70,16 @@ test("calls use the session announced in hello and are ignored before it", async
   client.socket.destroy();
 });
 
+test("the label announced in hello travels with every call of that client", async (t) => {
+  const h = await startHost();
+  t.after(() => h.host.close());
+  const client = await connectClient(h.socketPath);
+  client.send({ type: "hello", sessionId: "s1", label: "My chat" });
+  client.send({ type: "call", id: 1, sessionId: "s1", tool: "t", args: {} });
+  assert.deepEqual(await h.fromHost.next(), { type: "call", id: "1:1", sessionId: "s1", label: "My chat", tool: "t", args: {} });
+  client.socket.destroy();
+});
+
 test("with a key the host answers the nonce in hello with an HMAC of it and keeps the session", async (t) => {
   const key = "0f".repeat(32);
   const h = await startHost({ key });

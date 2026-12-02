@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { PassThrough } from "node:stream";
 import { encode, onMessages } from "../../host/src/framing.js";
-import { BridgeClient, NOT_CONNECTED_MESSAGE, callTool } from "../../host/src/mcp-server.js";
+import { BridgeClient, NOT_CONNECTED_MESSAGE, TITLE_TAIL_BYTES, callTool, sessionLabel } from "../../host/src/mcp-server.js";
 import { startNativeHost } from "../../host/src/native-host.js";
 import { TOOLS } from "../../host/src/tools.js";
 import { tempAddress } from "./helpers/address.js";
@@ -117,6 +117,42 @@ test("BridgeClient sends hello once and resolves results by id", async (t) => {
   assert.equal(b.content[0].text, "tabs_context ok");
   assert.deepEqual(host.received.filter((m) => m.type === "hello"), [{ type: "hello", sessionId: "s1" }]);
   assert.equal(host.received.filter((m) => m.type === "call").every((m) => m.sessionId === "s1"), true);
+});
+
+test("BridgeClient announces its label in hello, read when it connects, and leaves an empty one out", async (t) => {
+  const socketPath = tempAddress();
+  const host = await fakeHost(socketPath, (msg, reply) => reply({ type: "result", id: msg.id, content: [], isError: false }));
+  let label = "First";
+  const client = new BridgeClient({ address: socketPath, label: async () => label, sessionId: "s1" });
+  const unnamed = new BridgeClient({ address: socketPath, label: () => "", sessionId: "s2" });
+  t.after(async () => { client.close(); unnamed.close(); await host.close(); });
+  label = "My chat";
+  await client.call("tabs_context", {}, 1000);
+  await unnamed.call("tabs_context", {}, 1000);
+  const hellos = host.received.filter((m) => m.type === "hello");
+  assert.deepEqual(hellos.find((m) => m.sessionId === "s1"), { type: "hello", sessionId: "s1", label: "My chat" });
+  assert.deepEqual(hellos.find((m) => m.sessionId === "s2"), { type: "hello", sessionId: "s2" });
+});
+
+test("sessionLabel gives the newest chat title in the transcript, else the folder name, and null outside Claude Code", async (t) => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "cfb-label-"));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const project = path.join(home, ".claude", "projects", "D--work");
+  fs.mkdirSync(project, { recursive: true });
+  const line = (o) => `${JSON.stringify(o)}\n`;
+  fs.writeFileSync(path.join(project, "s1.jsonl"), [
+    line({ type: "custom-title", customTitle: "Old" }),
+    line({ type: "custom-title", customTitle: "Handoff: \"ping\" 🪪" }),
+    line({ type: "user", message: { content: 'say "customTitle":"Fake"' } }),
+    line({ type: "assistant" }),
+  ].join(""));
+  fs.writeFileSync(path.join(project, "s2.jsonl"), line({ type: "custom-title", customTitle: "Too far back" }) + "x".repeat(TITLE_TAIL_BYTES));
+  const env = (id) => ({ CLAUDE_CODE_SESSION_ID: id });
+  assert.equal(await sessionLabel({ env: env("s1"), cwd: "/w/repo", homeDir: home }), 'Handoff: "ping" 🪪');
+  assert.equal(await sessionLabel({ env: { ...env("s1"), CLAUDE_CONFIG_DIR: path.join(home, "nowhere") }, cwd: "/w/repo", homeDir: home }), "repo");
+  assert.equal(await sessionLabel({ env: env("s2"), cwd: "/w/repo", homeDir: home }), "repo");
+  assert.equal(await sessionLabel({ env: env("../s1"), cwd: "/w/repo", homeDir: home }), "repo");
+  assert.equal(await sessionLabel({ env: {}, cwd: "/w/repo", homeDir: home }), null);
 });
 
 test("BridgeClient times out slow calls", async (t) => {
