@@ -2,6 +2,7 @@ import test, { describe } from "node:test";
 import assert from "node:assert/strict";
 import { createPresence } from "../../extension/background/presence.js";
 import { MAX_NAME_CHARS, NEEDS_GROUPS_MESSAGE, NO_SESSION_MESSAGE, createSessions } from "../../extension/background/sessions.js";
+import { tabTools } from "../../extension/background/tools/tabs.js";
 
 function fakeApi({ groups: groupsEnabled = true, noGroupApi = false } = {}) {
   let nextTab = 1;
@@ -298,6 +299,22 @@ test("a session named after its chat shows the name, follows renames and drops i
   await sessions.close(ID);
   await sessions.context(ID, { createIfEmpty: true });
   assert.equal([...groups.values()].at(-1).title, "Claude · abcd");
+});
+
+test("a name the agent passes to tabs_context wins over the chat's name until it passes an empty one", async () => {
+  const { api, groups } = fakeApi();
+  const sessions = createSessions(api);
+  const { tabs_context } = tabTools({ api, sessions });
+  const group = () => [...groups.values()][0].title;
+  await sessions.name(ID, "Chat title");
+  await tabs_context.run({ sessionId: ID, args: { createIfEmpty: true, name: "Checkout tests" } });
+  assert.equal(group(), "Claude · Checkout tests");
+  await sessions.name(ID, "Renamed chat");
+  assert.equal(group(), "Claude · Checkout tests");
+  await tabs_context.run({ sessionId: ID, args: {} });
+  assert.equal(group(), "Claude · Checkout tests");
+  await tabs_context.run({ sessionId: ID, args: { name: "" } });
+  assert.equal(group(), "Claude · Renamed chat");
 });
 
 test("a long name is cut to MAX_NAME_CHARS characters without splitting an emoji", async () => {

@@ -13,8 +13,9 @@ export function createSessions(api, { onLoaded = () => {}, grouped = false } = {
   let opening = Promise.resolve();
   let nextColor = 0;
 
-  const names = new Map();
-  const tagOf = (sessionId) => `Claude · ${names.get(sessionId) ?? sessionId.slice(0, 4)}`;
+  const chatNames = new Map();
+  const chosenNames = new Map();
+  const tagOf = (sessionId) => `Claude · ${chosenNames.get(sessionId) ?? chatNames.get(sessionId) ?? sessionId.slice(0, 4)}`;
   const labelOf = (rec) => `${tagOf(rec.id)}${rec.stopped ? " · stopped" : STATUS_SUFFIX[rec.status]}`;
 
   // Firefox may leave the tab group APIs undefined instead of rejecting when groups are disabled.
@@ -159,18 +160,23 @@ export function createSessions(api, { onLoaded = () => {}, grouped = false } = {
 
   return {
     /**
-     * Names a session after its client's chat: the window title and tab group then read `Claude · <name>` instead of
-     * the start of the session ID. Whitespace runs become one space, and a name longer than MAX_NAME_CHARS characters
-     * is cut and ends in an ellipsis. An empty name leaves the label unchanged.
+     * Names a session: the window title and tab group then read `Claude · <name>` instead of the start of the session
+     * ID. A chosen name, which the agent sets through tabs_context, wins over the chat's name, which the bridge sends with
+     * every call. Whitespace runs become one space, and a name longer than MAX_NAME_CHARS characters is cut and ends in
+     * an ellipsis. An empty chat name changes nothing; an empty chosen name drops the chosen one, so the chat's name
+     * shows again. Both are forgotten when the session closes.
      * @param {string} sessionId
      * @param {string} label
+     * @param {{ chosen?: boolean }} [options] chosen: the name comes from the agent rather than from the chat.
      * @returns {Promise<void>}
      */
-    async name(sessionId, label) {
+    async name(sessionId, label, { chosen = false } = {}) {
+      const names = chosen ? chosenNames : chatNames;
       const chars = [...label.replace(/\s+/g, " ").trim()];
       const name = chars.length > MAX_NAME_CHARS ? `${chars.slice(0, MAX_NAME_CHARS - 1).join("").trimEnd()}…` : chars.join("");
-      if (!name || names.get(sessionId) === name) return;
-      names.set(sessionId, name);
+      if ((!name && !chosen) || (names.get(sessionId) ?? "") === name) return;
+      if (name) names.set(sessionId, name);
+      else names.delete(sessionId);
       const rec = records.get(sessionId);
       if (rec) await applyLabel(rec);
     },
@@ -298,7 +304,8 @@ export function createSessions(api, { onLoaded = () => {}, grouped = false } = {
       const tabs = await tabsOf(rec).catch(() => []);
       for (const windowId of rec.windows) await api.sessions.removeWindowValue(windowId, keyOf(rec, windowId)).catch(() => {});
       records.delete(sessionId);
-      names.delete(sessionId);
+      chatNames.delete(sessionId);
+      chosenNames.delete(sessionId);
       if (rec.grouped) {
         const inGroup = tabs.filter((t) => t.windowId === rec.main).map((t) => t.id);
         if (inGroup.length) await groupCall(() => api.tabs.ungroup(inGroup)).catch(() => {});

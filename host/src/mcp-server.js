@@ -16,6 +16,7 @@ export const BATCH_TIMEOUT_MS = 90_000;
 export const HANDSHAKE_TIMEOUT_MS = 5_000;
 export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 export const TITLE_TAIL_BYTES = 1024 * 1024;
+export const GROUP_NAME_ENV = "CLAUDE_IN_FIREFOX_GROUP_NAME";
 const CUSTOM_TITLE = /"customTitle":("(?:[^"\\]|\\.)*")/g;
 export const NOT_CONNECTED_MESSAGE = "Firefox extension not connected — is Firefox running with the Claude Code Bridge for Firefox add-on installed, and has `npx @llyfn/claude-in-firefox install` been run?";
 const UNVERIFIED_HOST_MESSAGE = "The process serving the bridge pipe could not prove that it holds the key in pipe-key, so another program may be using the pipe name.";
@@ -200,24 +201,40 @@ export function createMcpServer({ bridge }) {
 }
 
 /**
- * Names the Claude Code chat this server runs for, so Firefox can show it on the session's tab group.
+ * Names the session for Firefox, which shows it on the session's window and tab group.
  * Claude Code passes CLAUDE_CODE_SESSION_ID to its MCP servers and keeps rewriting the chat's title into the
- * transcript `<config dir>/projects/<project>/<session id>.jsonl` as `"customTitle"` records.
+ * transcript `<config dir>/projects/<project>/<session id>.jsonl` as `"customTitle"` records; the chat's title is the
+ * newest one within the last TITLE_TAIL_BYTES of that file.
+ * GROUP_NAME_ENV, when set, is a pattern for the name: `{chat}` becomes the chat's title and `{folder}` the name of the
+ * working folder, each empty when unknown.
  * @param {{ env?: NodeJS.ProcessEnv, cwd?: string, homeDir?: string }} [options]
- * @returns {Promise<string | null>} the newest title within the last TITLE_TAIL_BYTES of the transcript; when there is
- *   none, the name of the working folder; null outside Claude Code.
+ * @returns {Promise<string | null>} the filled pattern, or null when it is blank. Without a pattern: the chat's title;
+ *   when there is none, the name of the working folder; null outside Claude Code.
  */
 export async function sessionLabel({ env = process.env, cwd = process.cwd(), homeDir = os.homedir() } = {}) {
+  const chat = await chatTitle(env, homeDir);
+  const folder = path.basename(cwd);
+  const pattern = env[GROUP_NAME_ENV];
+  if (pattern) return pattern.replace(/\{(chat|folder)\}/g, (_, key) => (key === "chat" ? chat ?? "" : folder)).trim() || null;
+  if (!env.CLAUDE_CODE_SESSION_ID) return null;
+  return chat ?? (folder || null);
+}
+
+/**
+ * Finds the title of the Claude Code chat named by CLAUDE_CODE_SESSION_ID.
+ * @param {NodeJS.ProcessEnv} env
+ * @param {string} homeDir
+ * @returns {Promise<string | null>} the title, or null outside Claude Code, for an unsafe session ID, or without one.
+ */
+async function chatTitle(env, homeDir) {
   const id = env.CLAUDE_CODE_SESSION_ID;
-  if (!id) return null;
-  if (/^[\w-]+$/.test(id)) {
-    const projects = path.join(env.CLAUDE_CONFIG_DIR || path.join(homeDir, ".claude"), "projects");
-    for (const dir of await fsp.readdir(projects).catch(() => [])) {
-      const title = await lastTitle(path.join(projects, dir, `${id}.jsonl`));
-      if (title) return title;
-    }
+  if (!id || !/^[\w-]+$/.test(id)) return null;
+  const projects = path.join(env.CLAUDE_CONFIG_DIR || path.join(homeDir, ".claude"), "projects");
+  for (const dir of await fsp.readdir(projects).catch(() => [])) {
+    const title = await lastTitle(path.join(projects, dir, `${id}.jsonl`));
+    if (title) return title;
   }
-  return path.basename(cwd) || null;
+  return null;
 }
 
 /**

@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { PassThrough } from "node:stream";
 import { encode, onMessages } from "../../host/src/framing.js";
-import { BridgeClient, NOT_CONNECTED_MESSAGE, TITLE_TAIL_BYTES, callTool, sessionLabel } from "../../host/src/mcp-server.js";
+import { BridgeClient, GROUP_NAME_ENV, NOT_CONNECTED_MESSAGE, TITLE_TAIL_BYTES, callTool, sessionLabel } from "../../host/src/mcp-server.js";
 import { startNativeHost } from "../../host/src/native-host.js";
 import { TOOLS } from "../../host/src/tools.js";
 import { tempAddress } from "./helpers/address.js";
@@ -153,6 +153,9 @@ test("sessionLabel gives the newest chat title in the transcript, else the folde
   assert.equal(await sessionLabel({ env: env("s2"), cwd: "/w/repo", homeDir: home }), "repo");
   assert.equal(await sessionLabel({ env: env("../s1"), cwd: "/w/repo", homeDir: home }), "repo");
   assert.equal(await sessionLabel({ env: {}, cwd: "/w/repo", homeDir: home }), null);
+  assert.equal(await sessionLabel({ env: { ...env("s1"), [GROUP_NAME_ENV]: "{folder} / {chat}" }, cwd: "/w/repo", homeDir: home }), 'repo / Handoff: "ping" 🪪');
+  assert.equal(await sessionLabel({ env: { ...env("s2"), [GROUP_NAME_ENV]: "{chat}" }, cwd: "/w/repo", homeDir: home }), null);
+  assert.equal(await sessionLabel({ env: { [GROUP_NAME_ENV]: "work · {folder}" }, cwd: "/w/repo", homeDir: home }), "work · repo");
 });
 
 test("BridgeClient times out slow calls", async (t) => {

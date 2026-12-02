@@ -24,6 +24,8 @@ Claude Code ──▶ claude-firefox mcp ──socket or pipe──▶ native ho
 
 - Each Claude Code session gets its own Firefox window, opened behind yours. It can only touch tabs in that window, plus popups opened from them. Zen works differently; see [Zen](#zen).
 - The window title, and the tab group when tab groups are on, name the session after its Claude Code chat, for example `Claude · Fix the login bug`, and add `working` while Claude is acting or `stopped` after you press Stop. An untitled chat shows its project folder, and other MCP clients the start of the session ID, for example `Claude · d42a`.
+  - Claude can rename its group at any time by passing `name` to `tabs_context`; an empty `name` goes back to the chat's title.
+  - To use your own pattern, set `CLAUDE_IN_FIREFOX_GROUP_NAME` in the MCP server's environment, for example `claude mcp add --scope user -e CLAUDE_IN_FIREFOX_GROUP_NAME="{folder} · {chat}" firefox -- …`. `{chat}` is the chat's title and `{folder}` the project folder.
 - A violet glow and a cursor show which tab Claude is working in.
 - On Windows the two halves of the bridge talk over a named pipe. Before using the pipe, the MCP server checks that the process at the other end holds a key that only your user account can read.
 

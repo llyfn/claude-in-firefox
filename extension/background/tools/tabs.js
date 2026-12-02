@@ -10,6 +10,7 @@ export function tabTools({ api, sessions }) {
     tabs_context: {
       tabScoped: false,
       async run({ sessionId, args }) {
+        if (typeof args.name === "string") await sessions.name(sessionId, args.name, { chosen: true });
         const context = await sessions.context(sessionId, { createIfEmpty: args.createIfEmpty === true });
         return context ? JSON.stringify(context) : "This session has no window yet. Call tabs_context with createIfEmpty: true to create one.";
       },
