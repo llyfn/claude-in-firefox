@@ -1,7 +1,7 @@
 const COLORS = ["orange", "blue", "green", "purple", "cyan", "pink", "yellow", "red"];
 const KEY = "claudeSession";
 const STATUS_SUFFIX = { new: "", busy: " · working", idle: "" };
-export const MAX_NAME_CHARS = 40;
+export const MAX_TITLE_CHARS = 50;
 export const NO_SESSION_MESSAGE = "This session has no window yet. Call tabs_context with createIfEmpty: true first.";
 export const NEEDS_GROUPS_MESSAGE = "Claude sessions in this browser need tab groups. Set browser.tabs.groups.enabled to true in about:config.";
 
@@ -15,7 +15,26 @@ export function createSessions(api, { onLoaded = () => {}, grouped = false } = {
 
   const chatNames = new Map();
   const chosenNames = new Map();
-  const tagOf = (sessionId) => `Claude · ${chosenNames.get(sessionId) ?? chatNames.get(sessionId) ?? sessionId.slice(0, 4)}`;
+  const tagOf = (sessionId) => chosenNames.get(sessionId)?.title ?? chatNames.get(sessionId)?.title ?? `Claude · ${sessionId.slice(0, 4)}`;
+
+  /**
+   * Numbers a title so that no other known session shows the same one: each `{n}` becomes the lowest free number
+   * from 1, and a title without `{n}` that is taken gets the lowest free number from 2 after a space.
+   * @param {string} sessionId the session the title is for, whose own title does not count as taken.
+   * @param {string} text
+   * @returns {string}
+   */
+  function uniqueTitle(sessionId, text) {
+    const others = new Set([...records.keys(), ...chatNames.keys(), ...chosenNames.keys()]);
+    others.delete(sessionId);
+    const taken = new Set([...others].map(tagOf));
+    const numbered = text.includes("{n}");
+    if (!numbered && !taken.has(text)) return text;
+    for (let n = numbered ? 1 : 2; ; n++) {
+      const title = numbered ? text.replaceAll("{n}", String(n)) : `${text} ${n}`;
+      if (!taken.has(title)) return title;
+    }
+  }
   const labelOf = (rec) => `${tagOf(rec.id)}${rec.stopped ? " · stopped" : STATUS_SUFFIX[rec.status]}`;
 
   // Firefox may leave the tab group APIs undefined instead of rejecting when groups are disabled.
@@ -160,22 +179,26 @@ export function createSessions(api, { onLoaded = () => {}, grouped = false } = {
 
   return {
     /**
-     * Names a session: the window title and tab group then read `Claude · <name>` instead of the start of the session
-     * ID. A chosen name, which the agent sets through tabs_context, wins over the chat's name, which the bridge sends with
-     * every call. Whitespace runs become one space, and a name longer than MAX_NAME_CHARS characters is cut and ends in
-     * an ellipsis. An empty chat name changes nothing; an empty chosen name drops the chosen one, so the chat's name
-     * shows again. Both are forgotten when the session closes.
+     * Titles a session: its window title and tab group then read the given title, followed by the status suffix,
+     * instead of `Claude · <start of the session ID>`. A chosen title, which the agent sets through tabs_context, wins
+     * over the chat's title, which the bridge sends with every call.
+     * Whitespace runs become one space, and a title longer than MAX_TITLE_CHARS characters is cut and ends in an
+     * ellipsis. Each `{n}` becomes the lowest number from 1 that no other session's title uses; a title without `{n}`
+     * that another session already shows gets the lowest free number from 2 after a space. The number is picked when
+     * the title changes and stays while it does not.
+     * An empty chat title changes nothing; an empty chosen title drops the chosen one, so the chat's title shows again.
+     * Both are forgotten when the session closes.
      * @param {string} sessionId
      * @param {string} label
-     * @param {{ chosen?: boolean }} [options] chosen: the name comes from the agent rather than from the chat.
+     * @param {{ chosen?: boolean }} [options] chosen: the title comes from the agent rather than from the chat.
      * @returns {Promise<void>}
      */
     async name(sessionId, label, { chosen = false } = {}) {
       const names = chosen ? chosenNames : chatNames;
       const chars = [...label.replace(/\s+/g, " ").trim()];
-      const name = chars.length > MAX_NAME_CHARS ? `${chars.slice(0, MAX_NAME_CHARS - 1).join("").trimEnd()}…` : chars.join("");
-      if ((!name && !chosen) || (names.get(sessionId) ?? "") === name) return;
-      if (name) names.set(sessionId, name);
+      const text = chars.length > MAX_TITLE_CHARS ? `${chars.slice(0, MAX_TITLE_CHARS - 1).join("").trimEnd()}…` : chars.join("");
+      if ((!text && !chosen) || (names.get(sessionId)?.text ?? "") === text) return;
+      if (text) names.set(sessionId, { text, title: uniqueTitle(sessionId, text) });
       else names.delete(sessionId);
       const rec = records.get(sessionId);
       if (rec) await applyLabel(rec);

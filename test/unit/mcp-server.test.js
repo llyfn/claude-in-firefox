@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { PassThrough } from "node:stream";
 import { encode, onMessages } from "../../host/src/framing.js";
-import { BridgeClient, GROUP_NAME_ENV, NOT_CONNECTED_MESSAGE, TITLE_TAIL_BYTES, callTool, sessionLabel } from "../../host/src/mcp-server.js";
+import { BridgeClient, GROUP_NAME_ENV, LOGO, formatDate, NOT_CONNECTED_MESSAGE, TITLE_TAIL_BYTES, callTool, sessionLabel } from "../../host/src/mcp-server.js";
 import { startNativeHost } from "../../host/src/native-host.js";
 import { TOOLS } from "../../host/src/tools.js";
 import { tempAddress } from "./helpers/address.js";
@@ -148,14 +148,21 @@ test("sessionLabel gives the newest chat title in the transcript, else the folde
   ].join(""));
   fs.writeFileSync(path.join(project, "s2.jsonl"), line({ type: "custom-title", customTitle: "Too far back" }) + "x".repeat(TITLE_TAIL_BYTES));
   const env = (id) => ({ CLAUDE_CODE_SESSION_ID: id });
-  assert.equal(await sessionLabel({ env: env("s1"), cwd: "/w/repo", homeDir: home }), 'Handoff: "ping" 🪪');
-  assert.equal(await sessionLabel({ env: { ...env("s1"), CLAUDE_CONFIG_DIR: path.join(home, "nowhere") }, cwd: "/w/repo", homeDir: home }), "repo");
-  assert.equal(await sessionLabel({ env: env("s2"), cwd: "/w/repo", homeDir: home }), "repo");
-  assert.equal(await sessionLabel({ env: env("../s1"), cwd: "/w/repo", homeDir: home }), "repo");
-  assert.equal(await sessionLabel({ env: {}, cwd: "/w/repo", homeDir: home }), null);
-  assert.equal(await sessionLabel({ env: { ...env("s1"), [GROUP_NAME_ENV]: "{folder} / {chat}" }, cwd: "/w/repo", homeDir: home }), 'repo / Handoff: "ping" 🪪');
-  assert.equal(await sessionLabel({ env: { ...env("s2"), [GROUP_NAME_ENV]: "{chat}" }, cwd: "/w/repo", homeDir: home }), null);
-  assert.equal(await sessionLabel({ env: { [GROUP_NAME_ENV]: "work · {folder}" }, cwd: "/w/repo", homeDir: home }), "work · repo");
+  const now = new Date(2026, 11, 2, 7, 5, 9);
+  const label = (vars, pattern) => sessionLabel({ env: pattern === undefined ? vars : { ...vars, [GROUP_NAME_ENV]: pattern }, cwd: "/w/repo", homeDir: home, now });
+  assert.equal(await label(env("s1")), 'Claude · Handoff: "ping" 🪪');
+  assert.equal(await label({ ...env("s1"), CLAUDE_CONFIG_DIR: path.join(home, "nowhere") }), "Claude · repo");
+  assert.equal(await label(env("s2")), "Claude · repo");
+  assert.equal(await label(env("../s1")), "Claude · repo");
+  assert.equal(await label({}), null);
+  assert.equal(await label(env("s1"), "{logo} {folder} / {chat}"), `${LOGO} repo / Handoff: "ping" 🪪`);
+  assert.equal(await label(env("s2"), "{chat}"), null);
+  assert.equal(await label({}, "Mindtec {date} {time} #{n}"), "Mindtec 2026-12-02 07:05 #{n}");
+  assert.equal(await label({}, "{date:DD/MM/YY} {time:HH:mm:ss} {date:x} {nope} {folder:x} {constructor}"), "02/12/26 07:05:09 x {nope} {folder:x} {constructor}");
+});
+
+test("formatDate fills each token zero-padded and keeps other text", () => {
+  assert.equal(formatDate(new Date(2026, 0, 5, 9, 3, 4), "YYYY-MM-DD HH:mm:ss (YY) h"), "2026-01-05 09:03:04 (26) h");
 });
 
 test("BridgeClient times out slow calls", async (t) => {

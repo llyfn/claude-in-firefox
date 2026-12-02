@@ -17,6 +17,9 @@ export const HANDSHAKE_TIMEOUT_MS = 5_000;
 export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 export const TITLE_TAIL_BYTES = 1024 * 1024;
 export const GROUP_NAME_ENV = "CLAUDE_IN_FIREFOX_GROUP_NAME";
+export const DEFAULT_GROUP_NAME = "Claude · {title}";
+export const LOGO = "✻";
+const STARTED_AT = new Date();
 const CUSTOM_TITLE = /"customTitle":("(?:[^"\\]|\\.)*")/g;
 export const NOT_CONNECTED_MESSAGE = "Firefox extension not connected — is Firefox running with the Claude Code Bridge for Firefox add-on installed, and has `npx @llyfn/claude-in-firefox install` been run?";
 const UNVERIFIED_HOST_MESSAGE = "The process serving the bridge pipe could not prove that it holds the key in pipe-key, so another program may be using the pipe name.";
@@ -201,23 +204,46 @@ export function createMcpServer({ bridge }) {
 }
 
 /**
- * Names the session for Firefox, which shows it on the session's window and tab group.
- * Claude Code passes CLAUDE_CODE_SESSION_ID to its MCP servers and keeps rewriting the chat's title into the
- * transcript `<config dir>/projects/<project>/<session id>.jsonl` as `"customTitle"` records; the chat's title is the
- * newest one within the last TITLE_TAIL_BYTES of that file.
- * GROUP_NAME_ENV, when set, is a pattern for the name: `{chat}` becomes the chat's title and `{folder}` the name of the
- * working folder, each empty when unknown.
- * @param {{ env?: NodeJS.ProcessEnv, cwd?: string, homeDir?: string }} [options]
- * @returns {Promise<string | null>} the filled pattern, or null when it is blank. Without a pattern: the chat's title;
- *   when there is none, the name of the working folder; null outside Claude Code.
+ * Titles the session for Firefox, which shows the title on the session's window and tab group.
+ * The title fills the pattern in GROUP_NAME_ENV, or DEFAULT_GROUP_NAME when it is unset. Placeholders:
+ * - `{chat}`: the Claude Code chat's title, empty when unknown. Claude Code passes CLAUDE_CODE_SESSION_ID to its MCP
+ *   servers and keeps rewriting the title into `<config dir>/projects/<project>/<session id>.jsonl` as `"customTitle"`
+ *   records; the chat's title is the newest one within the last TITLE_TAIL_BYTES of that file.
+ * - `{folder}`: the name of the working folder.
+ * - `{title}`: `{chat}`, or `{folder}` when the chat has no title.
+ * - `{date}`, `{time}`, `{date:<format>}`, `{time:<format>}`: when the session started, in local time. `{date}` is
+ *   `YYYY-MM-DD` and `{time}` is `HH:mm`; a format may use YYYY, YY, MM, DD, HH, mm and ss.
+ * - `{logo}`: LOGO.
+ * Any other text, `{n}` included, stays as written; Firefox numbers `{n}`.
+ * @param {{ env?: NodeJS.ProcessEnv, cwd?: string, homeDir?: string, now?: Date }} [options] now: when the session started.
+ * @returns {Promise<string | null>} the filled pattern, or null when it is blank or when neither a pattern nor
+ *   CLAUDE_CODE_SESSION_ID is set.
  */
-export async function sessionLabel({ env = process.env, cwd = process.cwd(), homeDir = os.homedir() } = {}) {
-  const chat = await chatTitle(env, homeDir);
-  const folder = path.basename(cwd);
+export async function sessionLabel({ env = process.env, cwd = process.cwd(), homeDir = os.homedir(), now = STARTED_AT } = {}) {
   const pattern = env[GROUP_NAME_ENV];
-  if (pattern) return pattern.replace(/\{(chat|folder)\}/g, (_, key) => (key === "chat" ? chat ?? "" : folder)).trim() || null;
-  if (!env.CLAUDE_CODE_SESSION_ID) return null;
-  return chat ?? (folder || null);
+  if (!pattern && !env.CLAUDE_CODE_SESSION_ID) return null;
+  const chat = (await chatTitle(env, homeDir)) ?? "";
+  const folder = path.basename(cwd);
+  const values = { chat, folder, title: chat || folder, logo: LOGO };
+  const filled = (pattern || DEFAULT_GROUP_NAME).replace(/\{(\w+)(?::([^}]*))?\}/g, (placeholder, key, format) => {
+    if (key === "date") return formatDate(now, format ?? "YYYY-MM-DD");
+    if (key === "time") return formatDate(now, format ?? "HH:mm");
+    return format === undefined && Object.hasOwn(values, key) ? values[key] : placeholder;
+  });
+  return filled.trim() || null;
+}
+
+/**
+ * Writes a date in local time by a format whose tokens YYYY, YY, MM, DD, HH, mm and ss become the zero-padded year,
+ * two-digit year, month, day, hour (0-23), minute and second; other text stays as written.
+ * @param {Date} date
+ * @param {string} format
+ * @returns {string}
+ */
+export function formatDate(date, format) {
+  const pad = (value, width = 2) => String(value).padStart(width, "0");
+  const parts = { YYYY: pad(date.getFullYear(), 4), YY: pad(date.getFullYear() % 100), MM: pad(date.getMonth() + 1), DD: pad(date.getDate()), HH: pad(date.getHours()), mm: pad(date.getMinutes()), ss: pad(date.getSeconds()) };
+  return format.replace(/YYYY|YY|MM|DD|HH|mm|ss/g, (token) => parts[token]);
 }
 
 /**

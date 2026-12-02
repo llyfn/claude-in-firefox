@@ -1,7 +1,7 @@
 import test, { describe } from "node:test";
 import assert from "node:assert/strict";
 import { createPresence } from "../../extension/background/presence.js";
-import { MAX_NAME_CHARS, NEEDS_GROUPS_MESSAGE, NO_SESSION_MESSAGE, createSessions } from "../../extension/background/sessions.js";
+import { MAX_TITLE_CHARS, NEEDS_GROUPS_MESSAGE, NO_SESSION_MESSAGE, createSessions } from "../../extension/background/sessions.js";
 import { tabTools } from "../../extension/background/tools/tabs.js";
 
 function fakeApi({ groups: groupsEnabled = true, noGroupApi = false } = {}) {
@@ -283,48 +283,70 @@ test("status and stop state change the label, and a stopped session keeps the st
   assert.equal(group(), "Claude · abcd");
 });
 
-test("a session named after its chat shows the name, follows renames and drops it on close", async () => {
+test("a session titled after its chat shows the title, follows renames and drops it on close", async () => {
   const { api, windows, groups } = fakeApi();
   const sessions = createSessions(api);
   const group = () => [...groups.values()][0].title;
-  await sessions.name(ID, "  Handoff:\n ping  ");
+  await sessions.name(ID, "  Claude · Handoff:\n ping  ");
   const ctx = await sessions.context(ID, { createIfEmpty: true });
   assert.equal(group(), "Claude · Handoff: ping");
   assert.equal(windows.get(ctx.windowId).titlePreface, "Claude · Handoff: ping — ");
   await sessions.setStatus(ID, "busy");
-  await sessions.name(ID, "Renamed");
-  assert.equal(group(), "Claude · Renamed · working");
+  await sessions.name(ID, "✻ Renamed");
+  assert.equal(group(), "✻ Renamed · working");
   await sessions.name(ID, " ");
-  assert.equal(group(), "Claude · Renamed · working");
+  assert.equal(group(), "✻ Renamed · working");
   await sessions.close(ID);
   await sessions.context(ID, { createIfEmpty: true });
   assert.equal([...groups.values()].at(-1).title, "Claude · abcd");
 });
 
-test("a name the agent passes to tabs_context wins over the chat's name until it passes an empty one", async () => {
+test("a title the agent passes to tabs_context wins over the chat's title until it passes an empty one", async () => {
   const { api, groups } = fakeApi();
   const sessions = createSessions(api);
   const { tabs_context } = tabTools({ api, sessions });
   const group = () => [...groups.values()][0].title;
-  await sessions.name(ID, "Chat title");
+  await sessions.name(ID, "Claude · Chat title");
   await tabs_context.run({ sessionId: ID, args: { createIfEmpty: true, name: "Checkout tests" } });
-  assert.equal(group(), "Claude · Checkout tests");
-  await sessions.name(ID, "Renamed chat");
-  assert.equal(group(), "Claude · Checkout tests");
+  assert.equal(group(), "Checkout tests");
+  await sessions.name(ID, "Claude · Renamed chat");
+  assert.equal(group(), "Checkout tests");
   await tabs_context.run({ sessionId: ID, args: {} });
-  assert.equal(group(), "Claude · Checkout tests");
+  assert.equal(group(), "Checkout tests");
   await tabs_context.run({ sessionId: ID, args: { name: "" } });
   assert.equal(group(), "Claude · Renamed chat");
 });
 
-test("a long name is cut to MAX_NAME_CHARS characters without splitting an emoji", async () => {
+test("repeated titles are numbered: {n} from 1, a plain title from 2, and a session keeps its number", async () => {
+  const { api, groups } = fakeApi();
+  const sessions = createSessions(api);
+  const ids = ["a1", "a2", "a3", "b1", "b2"].map((p) => `${p}000000-0000-4000-8000-000000000000`);
+  const titleOf = async (id, label) => {
+    await sessions.name(id, label);
+    await sessions.context(id, { createIfEmpty: true });
+    return [...groups.values()].at(-1).title;
+  };
+  assert.equal(await titleOf(ids[0], "Mindtec"), "Mindtec");
+  assert.equal(await titleOf(ids[1], "Mindtec"), "Mindtec 2");
+  assert.equal(await titleOf(ids[2], "Mindtec"), "Mindtec 3");
+  assert.equal(await titleOf(ids[3], "Docs #{n}"), "Docs #1");
+  assert.equal(await titleOf(ids[4], "Docs #{n}"), "Docs #2");
+  await sessions.name(ids[1], "Mindtec");
+  assert.equal([...groups.values()][1].title, "Mindtec 2");
+  await sessions.close(ids[0]);
+  await sessions.name(ids[0], "Docs #{n}");
+  await sessions.context(ids[0], { createIfEmpty: true });
+  assert.equal([...groups.values()].at(-1).title, "Docs #3");
+});
+
+test("a long title is cut to MAX_TITLE_CHARS characters without splitting an emoji", async () => {
   const { api, groups } = fakeApi();
   const sessions = createSessions(api);
   await sessions.name(ID, `🪪 ${"x".repeat(60)}`);
   await sessions.context(ID, { createIfEmpty: true });
-  const name = [...groups.values()][0].title.slice("Claude · ".length);
-  assert.equal([...name].length, MAX_NAME_CHARS);
-  assert.ok(name.startsWith("🪪 x") && name.endsWith("x…"));
+  const title = [...groups.values()][0].title;
+  assert.equal([...title].length, MAX_TITLE_CHARS);
+  assert.ok(title.startsWith("🪪 x") && title.endsWith("x…"));
 });
 
 test("tab changes since the last report are described once", async () => {

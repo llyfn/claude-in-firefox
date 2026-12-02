@@ -4,12 +4,12 @@ const point = (description) => ({ type: "array", items: { type: "number" }, minI
 export const TOOLS = [
   {
     name: "tabs_context",
-    description: "List the tabs in this session's Firefox window. Call this first in every conversation to learn which tab IDs you may use. Each Claude Code session gets its own window, and tabs outside it cannot be controlled. Pass createIfEmpty: true to open the window (with one blank tab) when this session has none yet. Later results end with a \"Tabs changed\" line when tabs open or close in the window. Pass name to rename the session's window and tab group.",
+    description: "List the tabs in this session's Firefox window. Call this first in every conversation to learn which tab IDs you may use. Each Claude Code session gets its own window, and tabs outside it cannot be controlled. Pass createIfEmpty: true to open the window (with one blank tab) when this session has none yet. Later results end with a \"Tabs changed\" line when tabs open or close in the window. Pass name to retitle the session's window and tab group.",
     inputSchema: {
       type: "object",
       properties: {
         createIfEmpty: { type: "boolean", description: "Open the session's window with a blank tab if this session has none yet." },
-        name: { type: "string", description: "Show this name on the session's window and tab group, as \"Claude · <name>\", instead of the chat's title, until the session ends. An empty string goes back to the chat's title." },
+        name: { type: "string", description: "Title the session's window and tab group with this text, for example \"Claude · Checkout tests\", instead of the chat's title, until the session ends. {n} becomes the lowest number no other session uses, and a title another session already shows gets a number added. An empty string goes back to the chat's title." },
       },
     },
   },
