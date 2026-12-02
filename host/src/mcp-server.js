@@ -1,6 +1,7 @@
 import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import fsp from "node:fs/promises";
 import net from "node:net";
+import os from "node:os";
 import path from "node:path";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
@@ -14,6 +15,12 @@ export const CALL_TIMEOUT_MS = 30_000;
 export const BATCH_TIMEOUT_MS = 90_000;
 export const HANDSHAKE_TIMEOUT_MS = 5_000;
 export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
+export const TITLE_TAIL_BYTES = 1024 * 1024;
+export const GROUP_NAME_ENV = "CLAUDE_IN_FIREFOX_GROUP_NAME";
+export const DEFAULT_GROUP_NAME = "Claude · {title}";
+export const LOGO = "✻";
+const STARTED_AT = new Date();
+const CUSTOM_TITLE = /"customTitle":("(?:[^"\\]|\\.)*")/g;
 export const NOT_CONNECTED_MESSAGE = "Firefox extension not connected — is Firefox running with the Claude Code Bridge for Firefox add-on installed, and has `npx @llyfn/claude-in-firefox install` been run?";
 const UNVERIFIED_HOST_MESSAGE = "The process serving the bridge pipe could not prove that it holds the key in pipe-key, so another program may be using the pipe name.";
 
@@ -31,6 +38,7 @@ function provesKey(proof, key, nonce) {
 export class BridgeClient {
   #address;
   #key;
+  #label;
   #platform;
   #handshakeTimeoutMs;
   #socket = null;
@@ -38,9 +46,10 @@ export class BridgeClient {
   #pending = new Map();
   #nextId = 1;
 
-  constructor({ address, key = null, sessionId, platform = process.platform, handshakeTimeoutMs = HANDSHAKE_TIMEOUT_MS }) {
+  constructor({ address, key = null, label = null, sessionId, platform = process.platform, handshakeTimeoutMs = HANDSHAKE_TIMEOUT_MS }) {
     this.#address = typeof address === "function" ? address : () => address;
     this.#key = typeof key === "function" ? key : () => key;
+    this.#label = typeof label === "function" ? label : () => label;
     this.#platform = platform;
     this.#handshakeTimeoutMs = handshakeTimeoutMs;
     this.sessionId = sessionId;
@@ -111,7 +120,8 @@ export class BridgeClient {
       pending.resolve({ content: msg.content, isError: !!msg.isError });
     });
     const nonce = key ? randomBytes(32).toString("hex") : undefined;
-    socket.write(encode({ type: "hello", sessionId: this.sessionId, nonce }));
+    const label = await Promise.resolve().then(this.#label).catch(() => null);
+    socket.write(encode({ type: "hello", sessionId: this.sessionId, label: typeof label === "string" && label ? label : undefined, nonce }));
     if (key) {
       const timer = setTimeout(() => welcome(null), this.#handshakeTimeoutMs);
       const reply = await welcomed;
@@ -193,8 +203,87 @@ export function createMcpServer({ bridge }) {
   return server;
 }
 
+/**
+ * Titles the session for Firefox, which shows the title on the session's window and tab group.
+ * The title fills the pattern in GROUP_NAME_ENV, or DEFAULT_GROUP_NAME when it is unset. Placeholders:
+ * - `{chat}`: the Claude Code chat's title, empty when unknown. Claude Code passes CLAUDE_CODE_SESSION_ID to its MCP
+ *   servers and keeps rewriting the title into `<config dir>/projects/<project>/<session id>.jsonl` as `"customTitle"`
+ *   records; the chat's title is the newest one within the last TITLE_TAIL_BYTES of that file.
+ * - `{folder}`: the name of the working folder.
+ * - `{title}`: `{chat}`, or `{folder}` when the chat has no title.
+ * - `{date}`, `{time}`, `{date:<format>}`, `{time:<format>}`: when the session started, in local time. `{date}` is
+ *   `YYYY-MM-DD` and `{time}` is `HH:mm`; a format may use YYYY, YY, MM, DD, HH, mm and ss.
+ * - `{logo}`: LOGO.
+ * Any other text, `{n}` included, stays as written; Firefox numbers `{n}`.
+ * @param {{ env?: NodeJS.ProcessEnv, cwd?: string, homeDir?: string, now?: Date }} [options] now: when the session started.
+ * @returns {Promise<string | null>} the filled pattern, or null when it is blank or when neither a pattern nor
+ *   CLAUDE_CODE_SESSION_ID is set.
+ */
+export async function sessionLabel({ env = process.env, cwd = process.cwd(), homeDir = os.homedir(), now = STARTED_AT } = {}) {
+  const pattern = env[GROUP_NAME_ENV];
+  if (!pattern && !env.CLAUDE_CODE_SESSION_ID) return null;
+  const chat = (await chatTitle(env, homeDir)) ?? "";
+  const folder = path.basename(cwd);
+  const values = { chat, folder, title: chat || folder, logo: LOGO };
+  const filled = (pattern || DEFAULT_GROUP_NAME).replace(/\{(\w+)(?::([^}]*))?\}/g, (placeholder, key, format) => {
+    if (key === "date") return formatDate(now, format ?? "YYYY-MM-DD");
+    if (key === "time") return formatDate(now, format ?? "HH:mm");
+    return format === undefined && Object.hasOwn(values, key) ? values[key] : placeholder;
+  });
+  return filled.trim() || null;
+}
+
+/**
+ * Writes a date in local time by a format whose tokens YYYY, YY, MM, DD, HH, mm and ss become the zero-padded year,
+ * two-digit year, month, day, hour (0-23), minute and second; other text stays as written.
+ * @param {Date} date
+ * @param {string} format
+ * @returns {string}
+ */
+export function formatDate(date, format) {
+  const pad = (value, width = 2) => String(value).padStart(width, "0");
+  const parts = { YYYY: pad(date.getFullYear(), 4), YY: pad(date.getFullYear() % 100), MM: pad(date.getMonth() + 1), DD: pad(date.getDate()), HH: pad(date.getHours()), mm: pad(date.getMinutes()), ss: pad(date.getSeconds()) };
+  return format.replace(/YYYY|YY|MM|DD|HH|mm|ss/g, (token) => parts[token]);
+}
+
+/**
+ * Finds the title of the Claude Code chat named by CLAUDE_CODE_SESSION_ID.
+ * @param {NodeJS.ProcessEnv} env
+ * @param {string} homeDir
+ * @returns {Promise<string | null>} the title, or null outside Claude Code, for an unsafe session ID, or without one.
+ */
+async function chatTitle(env, homeDir) {
+  const id = env.CLAUDE_CODE_SESSION_ID;
+  if (!id || !/^[\w-]+$/.test(id)) return null;
+  const projects = path.join(env.CLAUDE_CONFIG_DIR || path.join(homeDir, ".claude"), "projects");
+  for (const dir of await fsp.readdir(projects).catch(() => [])) {
+    const title = await lastTitle(path.join(projects, dir, `${id}.jsonl`));
+    if (title) return title;
+  }
+  return null;
+}
+
+/**
+ * Reads the last `"customTitle"` value in the final TITLE_TAIL_BYTES of a transcript.
+ * @param {string} file
+ * @returns {Promise<string | null>} the title, or null when the file is missing or holds none there.
+ */
+async function lastTitle(file) {
+  const handle = await fsp.open(file).catch(() => null);
+  if (!handle) return null;
+  try {
+    const { size } = await handle.stat();
+    const length = Math.min(size, TITLE_TAIL_BYTES);
+    const { buffer } = await handle.read(Buffer.alloc(length), 0, length, size - length);
+    const last = [...buffer.toString("utf8").matchAll(CUSTOM_TITLE)].at(-1);
+    return last ? JSON.parse(last[1]).trim() || null : null;
+  } finally {
+    await handle.close();
+  }
+}
+
 export async function runMcpServer() {
-  const bridge = new BridgeClient({ address: () => bridgeAddress(), key: () => bridgeKey(), sessionId: randomUUID() });
+  const bridge = new BridgeClient({ address: () => bridgeAddress(), key: () => bridgeKey(), label: () => sessionLabel(), sessionId: randomUUID() });
   await createMcpServer({ bridge }).connect(new StdioServerTransport());
   process.stdin.on("end", () => process.exit(0));
 }

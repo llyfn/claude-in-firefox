@@ -50,6 +50,7 @@ export function createDispatcher({ tools, sessions, activity, control, dialogs, 
     if (msg.type !== "call") return;
     let reply;
     try {
+      if (typeof msg.label === "string") await sessions.name(msg.sessionId, msg.label);
       reply = { content: toContent(await execute(msg)), isError: false };
     } catch (err) {
       reply = { content: [{ type: "text", text: err?.message || String(err) }], isError: true };

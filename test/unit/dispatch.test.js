@@ -79,6 +79,18 @@ test("calls on one tab run one at a time while other tabs proceed", async () => 
   assert.ok(log.indexOf("end 1") < log.indexOf("start 2"));
 });
 
+test("a call carrying a label names its session before the tool runs, and one without leaves the name alone", async () => {
+  const order = [];
+  const sent = [];
+  const tools = { hello: { tabScoped: false, run: async () => { order.push("run"); return "hi"; } } };
+  const sessions = { name: async (id, label) => order.push(["name", id, label]), tabChanges: async () => "" };
+  const dispatch = createDispatcher({ tools, sessions, activity: {}, control: { run: (_id, fn) => fn(new AbortController().signal) }, dialogs: {}, send: (m) => sent.push(m) });
+  await dispatch({ ...call("hello"), label: "My chat" });
+  await dispatch(call("hello"));
+  assert.deepEqual(order, [["name", "s", "My chat"], "run", "run"]);
+  assert.equal(sent.every((m) => !m.isError), true);
+});
+
 test("session_closed is handed to control and sends nothing", async () => {
   const { dispatch, sent, closed } = setup({});
   await dispatch({ type: "session_closed", sessionId: "gone" });
