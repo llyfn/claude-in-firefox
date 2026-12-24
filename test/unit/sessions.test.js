@@ -331,6 +331,7 @@ test("a named session that is stopped shows the stopped mark", async () => {
 test("a name loses status marks and invisible characters but may say working or stopped", () => {
   assert.equal(cleanName(" 🛑\ufe0f Stopped\u202e jobs\u0000 re⏳port ✅"), "Stopped jobs report");
   assert.equal(cleanName("🛑"), "");
+  assert.equal(cleanName("\ud83d✅\uded1 Fake"), "Fake");
 });
 
 test("naming a session while it closes leaves no label or saved value behind", async () => {
@@ -687,6 +688,21 @@ describe("grouped sessions", () => {
       await reloaded.setStatus(id, "busy");
     }
     assert.deepEqual([...groups.values()].map((g) => g.title), [ID, OTHER].map((id) => `⏳ Checkout tests · ${id.slice(0, 4)}`));
+  });
+
+  test("an idle and a stopped session are recovered by title when group IDs change", async () => {
+    for (const [mark, change] of [["✅", (s) => s.setStatus(ID, "idle")], ["🛑", (s) => s.setStopped(ID, true)]]) {
+      const { api, sessions, tabs, groups } = setup();
+      const mine = (await sessions.context(ID, { createIfEmpty: true })).availableTabs.map((t) => t.tabId);
+      await change(sessions);
+      const [[id, group]] = [...groups];
+      assert.equal(group.title, `${mark} Claude · ${ID.slice(0, 4)}`);
+      groups.delete(id);
+      groups.set(id + 1000, group);
+      for (const tab of tabs.values()) if (tab.groupId === id) tab.groupId = id + 1000;
+      const reloaded = createSessions(api, { grouped: true });
+      assert.deepEqual((await reloaded.context(ID))?.availableTabs.map((t) => t.tabId), mine);
+    }
   });
 
   test("a session whose name holds another session's ID keeps its group when group IDs change", async () => {

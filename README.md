@@ -71,7 +71,7 @@ The window title names the session, for example `✅ Claude · d42a`. The mark s
 
 ## Zen
 
-Zen copies every tab into every window, so a session window would hold all of your tabs. In Zen, each session instead gets one tab in its own tab group at the end of your current window. The group is titled `✅ Claude · d42a`, or `✅ Checkout tests · d42a` once Claude names the session.
+Zen copies every tab into every window, so a session window would hold all of your tabs. In Zen, each session instead gets one tab in its own tab group at the end of your current window. The group's title has the same form: `✅ Claude · d42a`, or `✅ Checkout tests · d42a` once Claude names the session.
 
 - Claude can only touch tabs in its group, plus popups opened from them. Tabs it opens from its pages join the group, but tabs opened from its popups don't. A tab you drag into the group becomes Claude's.
 - Claude works in the background and never switches your tab. Its pages run as background tabs, which some sites treat differently from the tab you're looking at.
