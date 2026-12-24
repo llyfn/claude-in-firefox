@@ -1,14 +1,14 @@
 const COLORS = ["orange", "blue", "green", "purple", "cyan", "pink", "yellow", "red"];
 const KEY = "claudeSession";
 const MAX_NAME_CHARS = 40;
-// Each is drawn as an emoji without a variation selector, so all have the same width.
-const MARKS = { new: "🤖", busy: "⏳", idle: "🤖", stopped: "🛑" };
+// Each is drawn as an emoji without a variation selector, so all have the same width. A session starts during a call, so a new one is working.
+const MARKS = { new: "⏳", busy: "⏳", idle: "✅", stopped: "🛑" };
 export const NO_SESSION_MESSAGE = "This session has no window yet. Call tabs_context with createIfEmpty: true first.";
 export const NEEDS_GROUPS_MESSAGE = "Claude sessions in this browser need tab groups. Set browser.tabs.groups.enabled to true in about:config.";
 
 // A mark in a name could pass for the session's status, and invisible format characters could reorder the title.
 export function cleanName(text) {
-  const name = text.replace(/\p{Cf}/gu, "").replace(/(?:🤖|⏳|🛑)\uFE0F?/gu, "").replace(/[\p{Cc}\s]+/gu, " ").trim();
+  const name = text.replace(/\p{Cf}/gu, "").replace(/(?:✅|⏳|🛑)\uFE0F?/gu, "").replace(/[\p{Cc}\s]+/gu, " ").trim();
   const chars = [...name];
   return chars.length > MAX_NAME_CHARS ? `${chars.slice(0, MAX_NAME_CHARS - 1).join("").trimEnd()}…` : name;
 }

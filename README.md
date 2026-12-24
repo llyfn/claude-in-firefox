@@ -25,7 +25,7 @@ Claude Code can't talk to an add-on directly, so the bridge runs on your compute
 
 Each Claude Code session gets its own Firefox window, opened behind yours. Claude can only touch the tabs in that window and the popup windows they open. Before Firefox 151, popups stay out of its reach. [Zen](#zen) works a little differently.
 
-The window title names the session, for example `🤖 Claude · d42a`. The mark shows its status: 🤖 idle, ⏳ working, 🛑 stopped by you. If you use tab groups, the group has the same name. Claude can put what it's working on first, as in `🤖 Checkout tests · d42a`; ask it to if you want a particular name. The tab Claude is working in has a violet glow and a second cursor.
+The window title names the session, for example `✅ Claude · d42a`. The mark shows its status: ⏳ working, ✅ idle, 🛑 stopped by you. If you use tab groups, the group has the same name. Claude can put what it's working on first, as in `✅ Checkout tests · d42a`; ask it to if you want a particular name. The tab Claude is working in has a violet glow and a second cursor.
 
 [docs/design.md](docs/design.md) explains the internals.
 
@@ -71,7 +71,7 @@ The window title names the session, for example `🤖 Claude · d42a`. The mark 
 
 ## Zen
 
-Zen copies every tab into every window, so a session window would hold all of your tabs. In Zen, each session instead gets one tab in its own tab group at the end of your current window. The group is titled `🤖 Claude · d42a`, or `🤖 Checkout tests · d42a` once Claude names the session.
+Zen copies every tab into every window, so a session window would hold all of your tabs. In Zen, each session instead gets one tab in its own tab group at the end of your current window. The group is titled `✅ Claude · d42a`, or `✅ Checkout tests · d42a` once Claude names the session.
 
 - Claude can only touch tabs in its group, plus popups opened from them. Tabs it opens from its pages join the group, but tabs opened from its popups don't. A tab you drag into the group becomes Claude's.
 - Claude works in the background and never switches your tab. Its pages run as background tabs, which some sites treat differently from the tab you're looking at.
