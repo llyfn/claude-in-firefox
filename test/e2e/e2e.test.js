@@ -463,6 +463,23 @@ describe("trusted input through WebDriver BiDi", () => {
     await pillButton("Stop");
   });
 
+  test("a popup window a session page opens joins the session and can be closed", async () => {
+    const tabId = await openTab("/session.html?popup-opener");
+    const context = await h.bidi.contextOf("/session.html?popup-opener");
+    await h.bidi.click(context, ...(await h.bidi.centerOf(context, await h.bidi.locate(context, "#popup"))));
+    const popup = await eventually(async () => {
+      const { availableTabs } = JSON.parse(textOf(await h.call("tabs_context")));
+      const found = availableTabs.find((t) => t.url.endsWith("/basic.html?popup"));
+      assert.ok(found, `no popup among ${JSON.stringify(availableTabs)}`);
+      return found;
+    });
+    assert.notEqual(popup.tabId, tabId);
+    const closed = await h.call("tabs_close", { tabId: popup.tabId });
+    assert.equal(closed.isError, false, textOf(closed));
+    const { availableTabs } = JSON.parse(textOf(await h.call("tabs_context")));
+    assert.ok(!availableTabs.some((t) => t.tabId === popup.tabId));
+  });
+
   test("dialogs in a window outside the session stay native", async () => {
     await h.bidi.send("session.subscribe", { events: ["browsingContext.userPromptOpened"] });
     const { context } = await h.bidi.send("browsingContext.create", { type: "window" });

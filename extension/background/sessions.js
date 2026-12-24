@@ -198,9 +198,10 @@ export function createSessions(api, { onLoaded = () => {}, grouped = false } = {
 
     // A session page that opens a tab keeps it in the session's window and group; one that opens a popup
     // gets a fresh single-tab window, which joins the session. Tabs in other windows never do.
-    async adoptOpened(tab) {
-      if (tab.openerTabId == null) return;
-      const opener = await api.tabs.get(tab.openerTabId).catch(() => null);
+    // Firefox sets openerTabId only when the opener is in the same window, so a popup's opener is passed in.
+    async adoptOpened(tab, openerTabId = tab.openerTabId) {
+      if (openerTabId == null) return;
+      const opener = await api.tabs.get(openerTabId).catch(() => null);
       const rec = opener && recordOfTab(opener);
       if (!rec) return;
       if (rec.windows.has(tab.windowId)) {
