@@ -153,6 +153,16 @@ async function connectBidi(port) {
       const actions = [{ type: "pointerMove", x: Math.round(x), y: Math.round(y), origin: "viewport" }, { type: "pointerDown", button: 0 }, { type: "pointerUp", button: 0 }];
       return send("input.performActions", { context, actions: [{ type: "pointer", id: "mouse", parameters: { pointerType: "mouse" }, actions }] });
     },
+    // Firefox opens a Shift-clicked link in a new window.
+    async shiftClick(context, x, y) {
+      const key = (type) => send("input.performActions", { context, actions: [{ type: "key", id: "keyboard", actions: [{ type, value: "\uE008" }] }] });
+      await key("keyDown");
+      try {
+        await this.click(context, x, y);
+      } finally {
+        await key("keyUp");
+      }
+    },
     // Quits Firefox, which ends web-ext too. Windows has no SIGINT to send web-ext instead.
     async close() {
       await send("browser.close", {}, 5_000).catch(() => {});

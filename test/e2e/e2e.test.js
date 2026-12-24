@@ -463,6 +463,65 @@ describe("trusted input through WebDriver BiDi", () => {
     await pillButton("Stop");
   });
 
+  test("a popup window a session page opens joins the session and can be closed", async () => {
+    const tabId = await openTab("/session.html?popup-opener");
+    const context = await h.bidi.contextOf("/session.html?popup-opener");
+    await h.bidi.click(context, ...(await h.bidi.centerOf(context, await h.bidi.locate(context, "#popup"))));
+    const popup = await eventually(async () => {
+      const { availableTabs } = JSON.parse(textOf(await h.call("tabs_context")));
+      const found = availableTabs.find((t) => t.url.endsWith("/basic.html?popup"));
+      assert.ok(found, `no popup among ${JSON.stringify(availableTabs)}`);
+      return found;
+    });
+    assert.notEqual(popup.tabId, tabId);
+    const closed = await h.call("tabs_close", { tabId: popup.tabId });
+    assert.equal(closed.isError, false, textOf(closed));
+    const { availableTabs } = JSON.parse(textOf(await h.call("tabs_context")));
+    assert.ok(!availableTabs.some((t) => t.tabId === popup.tabId));
+  });
+
+  test("a popup its opener writes into gets the Stop pill and automatic dialog answers", async () => {
+    await openTab("/session.html?writer");
+    const context = await h.bidi.contextOf("/session.html?writer");
+    await h.bidi.click(context, ...(await h.bidi.centerOf(context, await h.bidi.locate(context, "#written"))));
+    const popupTab = async () => JSON.parse(textOf(await h.call("tabs_context"))).availableTabs.find((t) => /Written popup|confirm returned/.test(t.title));
+    const { tabId } = await eventually(async () => {
+      const found = await popupTab();
+      assert.ok(found, "the written popup is not in the session");
+      return found;
+    });
+    // document.write gives the popup its opener's URL, so its title tells it apart.
+    await eventually(async () => {
+      const { contexts } = await h.bidi.send("browsingContext.getTree", {});
+      const titles = await Promise.all(contexts.map((c) => h.bidi.evaluate(c.context, "document.title").catch(() => null)));
+      const written = contexts[titles.indexOf("Written popup")];
+      assert.ok(written, `no written popup among ${JSON.stringify(titles)}`);
+      const button = await h.bidi.locate(written.context, "button", await h.bidi.shadowRootOf(written.context, "claude-firefox-indicator"));
+      const [x, y, label] = await h.bidi.centerOf(written.context, button);
+      assert.equal(label, "Stop");
+      assert.ok(x > 0 && y > 0, "the pill is not showing");
+    });
+    const ref = /- (ref_\d+):/.exec(textOf(await h.call("find", { tabId, query: "Ask button" })))[1];
+    const clicked = await h.call("computer", { tabId, action: "left_click", ref });
+    assert.equal(clicked.isError, false, textOf(clicked));
+    await eventually(async () => assert.equal((await popupTab()).title, "confirm returned true"));
+    await h.call("tabs_close", { tabId });
+  });
+
+  test("a link the user opens in a new window stays outside the session", async () => {
+    await openTab("/session.html?shift-click");
+    const context = await h.bidi.contextOf("/session.html?shift-click");
+    await h.bidi.shiftClick(context, ...(await h.bidi.centerOf(context, await h.bidi.locate(context, "#basic"))));
+    const opened = await eventually(() => h.bidi.contextOf("/basic.html?own-window"));
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      const { availableTabs } = JSON.parse(textOf(await h.call("tabs_context")));
+      assert.ok(!availableTabs.some((t) => t.url.endsWith("?own-window")), JSON.stringify(availableTabs));
+    } finally {
+      await h.bidi.send("browsingContext.close", { context: opened }).catch(() => {});
+    }
+  });
+
   test("dialogs in a window outside the session stay native", async () => {
     await h.bidi.send("session.subscribe", { events: ["browsingContext.userPromptOpened"] });
     const { context } = await h.bidi.send("browsingContext.create", { type: "window" });

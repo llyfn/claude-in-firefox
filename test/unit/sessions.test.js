@@ -256,6 +256,26 @@ test("popup windows opened from a session tab join the session, and other tabs a
   assert.equal(await sessions.sessionOfTab(child), null);
 });
 
+test("a popup window whose tab has no openerTabId joins the session through the opener it is given", async () => {
+  const { api, addTab, addWindow } = fakeApi();
+  const sessions = createSessions(api);
+  const own = (await sessions.context(ID, { createIfEmpty: true })).availableTabs[0].tabId;
+  const popup = addTab({ windowId: addWindow({ type: "popup" }), url: "https://login.test/" });
+  await sessions.adoptOpened(popup);
+  assert.equal(await sessions.sessionOfTab(popup), null);
+  await sessions.adoptOpened(popup, own);
+  assert.equal((await sessions.ownedTab(ID, popup.id)).id, popup.id);
+});
+
+test("a normal window the user opens from a session page's link stays the user's", async () => {
+  const { api, addTab, addWindow } = fakeApi();
+  const sessions = createSessions(api);
+  const own = (await sessions.context(ID, { createIfEmpty: true })).availableTabs[0].tabId;
+  const linked = addTab({ windowId: addWindow({ type: "normal" }), url: "https://news.test/" });
+  await sessions.adoptOpened(linked, own);
+  assert.equal(await sessions.sessionOfTab(linked), null);
+});
+
 test("tabs opened in the session's window from a session tab join its group", async () => {
   const { api, addTab, tabs } = fakeApi();
   const sessions = createSessions(api);
@@ -610,11 +630,30 @@ describe("grouped sessions", () => {
   test("a new session never starts inside another session's popup window", async () => {
     const { api, sessions, addTab, addWindow, windows, user } = setup();
     const own = (await sessions.context(ID, { createIfEmpty: true })).availableTabs[0].tabId;
-    const popupWindow = addWindow();
+    const popupWindow = addWindow({ type: "popup" });
     await sessions.adoptOpened(addTab({ windowId: popupWindow, url: "https://login.test/", openerTabId: own }));
     for (const w of windows.values()) w.focused = w.id === popupWindow;
     const ctx = await sessions.context(OTHER, { createIfEmpty: true });
     assert.equal(ctx.windowId, user);
+  });
+
+  test("a popup window whose tab has no openerTabId joins the session through the opener it is given", async () => {
+    const { sessions, addTab, addWindow, mine } = setup();
+    const own = (await sessions.context(ID, { createIfEmpty: true })).availableTabs[0].tabId;
+    const popup = addTab({ windowId: addWindow({ type: "popup" }), url: "https://login.test/" });
+    await sessions.adoptOpened(popup, mine.id);
+    assert.equal(await sessions.sessionOfTab(popup), null);
+    await sessions.adoptOpened(popup, own);
+    assert.equal((await sessions.ownedTab(ID, popup.id)).id, popup.id);
+  });
+
+  test("a tab without openerTabId in the user's window stays out of the group even when a session tab is named as its opener", async () => {
+    const { sessions, tabs, addTab, user } = setup();
+    const own = (await sessions.context(ID, { createIfEmpty: true })).availableTabs[0].tabId;
+    const linked = addTab({ windowId: user, url: "https://news.test/" });
+    await sessions.adoptOpened(linked, own);
+    assert.equal(tabs.get(linked.id).groupId, -1);
+    assert.equal(await sessions.sessionOfTab(tabs.get(linked.id)), null);
   });
 
   test("sharesUserWindow is true only for a grouped session's tabs in the user's window", async () => {
