@@ -490,11 +490,16 @@ describe("trusted input through WebDriver BiDi", () => {
       assert.ok(found, "the written popup is not in the session");
       return found;
     });
+    // document.write gives the popup its opener's URL, so its title tells it apart.
     await eventually(async () => {
       const { contexts } = await h.bidi.send("browsingContext.getTree", {});
-      const blanks = contexts.filter((c) => c.url === "about:blank");
-      const pills = await Promise.all(blanks.map((c) => h.bidi.shadowRootOf(c.context, "claude-firefox-indicator").then((root) => h.bidi.evaluate(c.context, "document.title").then((title) => title === "Written popup" && root), () => null)));
-      assert.ok(pills.some(Boolean), "the written popup has no Stop pill");
+      const titles = await Promise.all(contexts.map((c) => h.bidi.evaluate(c.context, "document.title").catch(() => null)));
+      const written = contexts[titles.indexOf("Written popup")];
+      assert.ok(written, `no written popup among ${JSON.stringify(titles)}`);
+      const button = await h.bidi.locate(written.context, "button", await h.bidi.shadowRootOf(written.context, "claude-firefox-indicator"));
+      const [x, y, label] = await h.bidi.centerOf(written.context, button);
+      assert.equal(label, "Stop");
+      assert.ok(x > 0 && y > 0, "the pill is not showing");
     });
     const ref = /- (ref_\d+):/.exec(textOf(await h.call("find", { tabId, query: "Ask button" })))[1];
     const clicked = await h.call("computer", { tabId, action: "left_click", ref });
