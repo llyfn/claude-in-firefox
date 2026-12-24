@@ -22,7 +22,7 @@ You need Firefox 140 or newer and Node 20 or newer, on macOS, Linux or Windows. 
 Claude Code ──▶ claude-firefox mcp ──socket or pipe──▶ native host ──native messaging──▶ add-on
 ```
 
-- Each Claude Code session gets its own Firefox window, opened behind yours. It can only touch tabs in that window, plus popups opened from them. Zen works differently; see [Zen](#zen).
+- Each Claude Code session gets its own Firefox window, opened behind yours. It can only touch tabs in that window, plus popup windows opened from them (Firefox 151 or newer; in older versions, popups stay out of Claude's reach). Zen works differently; see [Zen](#zen).
 - The window title, and the tab group when tab groups are on, name the session, for example `Claude · d42a`, and add `working` while Claude is acting or `stopped` after you press Stop.
 - A violet glow and a cursor show which tab Claude is working in.
 - On Windows the two halves of the bridge talk over a named pipe. Before using the pipe, the MCP server checks that the process at the other end holds a key that only your user account can read.
@@ -46,7 +46,7 @@ Claude Code ──▶ claude-firefox mcp ──socket or pipe──▶ native ho
 - **It acts as you.** Claude uses your logged-in sessions. The add-on blocks no sites and asks no per-site permission; Claude Code's own permission settings are the only gate.
 - **Prompt injection is a real risk.** A page can contain text written to steer Claude. Be careful on sensitive sites, especially if you run Claude Code without permission prompts.
 - **Stop button.** Pages in a session window show a "Claude is using this window · Stop" bar. Stop blocks the session's browser calls until you press Resume and tells Claude to ask you how to continue. A call already running returns at once, though what it started in the page can still finish. Only a real click works; Claude's synthetic input can't press it.
-  - Some pages can't show the bar: `about:` pages (including a new window's blank tab), other add-ons' pages, PDFs and restricted sites. On those, press Stop in another tab of the window, or interrupt Claude Code.
+  - Some pages can't show the bar: `about:` pages other than blank tabs, other add-ons' pages, PDFs and restricted sites. On those, press Stop in another tab of the window, or interrupt Claude Code.
   - Closing the window doesn't stop Claude, and it clears a Stop: Claude can open a new window with `tabs_context`.
 - **Dialogs are answered automatically** in session tabs, and Claude sees each answer: `alert()` is dismissed, `confirm()` gets OK, `prompt()` gets its default text, and "Leave page?" prompts are skipped. While a session is stopped, dialogs appear normally.
 - **What's redacted.** Password, one-time-code and payment-card fields show as hidden in `read_page` and `form_input`. Nothing else is redacted: screenshots and console and network logs can show sensitive data.
@@ -71,7 +71,7 @@ Claude Code ──▶ claude-firefox mcp ──socket or pipe──▶ native ho
 
 Zen copies every tab into every window, so a session window would hold all of your tabs. In Zen, each session instead gets one tab in a "Claude · …" tab group at the end of your current window.
 
-- Claude can only touch tabs in its group, plus popups opened from them. Tabs it opens from its pages join the group. A tab you drag into the group becomes Claude's.
+- Claude can only touch tabs in its group, plus popups opened from them. Tabs it opens from its pages join the group, but tabs opened from its popups don't. A tab you drag into the group becomes Claude's.
 - Claude works in the background and never switches your tab. Its pages run as background tabs, which some sites treat differently from the tab you're looking at.
 - When the session ends, its tabs are ungrouped and stay open.
 - Zen needs tab groups. If they are off, `tabs_context` says so.
