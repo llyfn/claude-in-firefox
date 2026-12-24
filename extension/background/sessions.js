@@ -1,5 +1,6 @@
 const COLORS = ["orange", "blue", "green", "purple", "cyan", "pink", "yellow", "red"];
 const KEY = "claudeSession";
+const MAX_NAME_CHARS = 40;
 const STATUS_SUFFIX = { new: "", busy: " · working", idle: "" };
 export const NO_SESSION_MESSAGE = "This session has no window yet. Call tabs_context with createIfEmpty: true first.";
 export const NEEDS_GROUPS_MESSAGE = "Claude sessions in this browser need tab groups. Set browser.tabs.groups.enabled to true in about:config.";
@@ -13,13 +14,14 @@ export function createSessions(api, { onLoaded = () => {}, grouped = false } = {
   let nextColor = 0;
 
   const tagOf = (sessionId) => `Claude · ${sessionId.slice(0, 4)}`;
-  const labelOf = (rec) => `${tagOf(rec.id)}${rec.stopped ? " · stopped" : STATUS_SUFFIX[rec.status]}`;
+  // The name follows the tag, which recovery looks for at the start of a group's title.
+  const labelOf = (rec) => `${tagOf(rec.id)}${rec.name ? ` · ${rec.name}` : ""}${rec.stopped ? " · stopped" : STATUS_SUFFIX[rec.status]}`;
 
   // Firefox may leave the tab group APIs undefined instead of rejecting when groups are disabled.
   const groupCall = (fn) => Promise.resolve().then(fn);
 
   function newRecord(sessionId) {
-    return { id: sessionId, main: null, windows: new Set(), grouped: false, groupId: null, color: null, status: "new", stopped: false, known: null };
+    return { id: sessionId, main: null, windows: new Set(), grouped: false, groupId: null, color: null, status: "new", stopped: false, name: "", known: null };
   }
 
   const owns = (rec, tab) => rec.windows.has(tab.windowId) && !(rec.grouped && tab.windowId === rec.main && tab.groupId !== rec.groupId);
@@ -37,7 +39,7 @@ export function createSessions(api, { onLoaded = () => {}, grouped = false } = {
 
   // Several grouped sessions can share the user's window, so each keeps its own value there.
   const keyOf = (rec, windowId) => (rec.grouped && windowId === rec.main ? `${KEY}:${rec.id}` : KEY);
-  const persist = (rec, windowId) => api.sessions.setWindowValue(windowId, keyOf(rec, windowId), { sessionId: rec.id, role: windowId === rec.main ? "main" : "popup", stopped: rec.stopped, groupId: rec.groupId });
+  const persist = (rec, windowId) => api.sessions.setWindowValue(windowId, keyOf(rec, windowId), { sessionId: rec.id, role: windowId === rec.main ? "main" : "popup", stopped: rec.stopped, groupId: rec.groupId, name: rec.name });
 
   async function tabsOf(rec) {
     const lists = await Promise.all([...rec.windows].map((windowId) => api.tabs.query({ windowId })));
@@ -75,6 +77,7 @@ export function createSessions(api, { onLoaded = () => {}, grouped = false } = {
           rec.main = win.id;
           rec.grouped = key !== KEY;
           savedGroupId = value.groupId ?? null;
+          rec.name = value.name ?? "";
         }
         if (value.stopped) rec.stopped = true;
       }
@@ -241,6 +244,18 @@ export function createSessions(api, { onLoaded = () => {}, grouped = false } = {
       rec.stopped = stopped;
       if (!stopped) rec.status = "idle";
       for (const windowId of rec.windows) await persist(rec, windowId).catch(() => {});
+      await applyLabel(rec);
+    },
+
+    // An empty name leaves only the tag.
+    async setName(sessionId, name) {
+      const rec = await find(sessionId);
+      if (!rec) return;
+      const chars = [...name.replace(/\s+/g, " ").trim()];
+      const text = chars.length > MAX_NAME_CHARS ? `${chars.slice(0, MAX_NAME_CHARS - 1).join("").trimEnd()}…` : chars.join("");
+      if (rec.name === text) return;
+      rec.name = text;
+      await persist(rec, rec.main).catch(() => {});
       await applyLabel(rec);
     },
 

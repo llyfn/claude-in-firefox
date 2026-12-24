@@ -25,7 +25,7 @@ Claude Code can't talk to an add-on directly, so the bridge runs on your compute
 
 Each Claude Code session gets its own Firefox window, opened behind yours. Claude can only touch the tabs in that window and the popup windows they open. Before Firefox 151, popups stay out of its reach. [Zen](#zen) works a little differently.
 
-The window title names the session, for example `Claude · d42a`. It adds `working` while Claude is acting and `stopped` after you press Stop. If you use tab groups, the group has the same name. The tab Claude is working in has a violet glow and a second cursor.
+The window title names the session, for example `Claude · d42a`. It adds `working` while Claude is acting and `stopped` after you press Stop. If you use tab groups, the group has the same name. Claude can add what it's working on, as in `Claude · d42a · Checkout tests`; ask it to if you want a particular name. The tab Claude is working in has a violet glow and a second cursor.
 
 [docs/design.md](docs/design.md) explains the internals.
 

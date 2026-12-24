@@ -36,7 +36,7 @@ describe("tabs and navigation", () => {
   });
 
   test("tabs_context with createIfEmpty opens a window holding one tab", async () => {
-    const ctx = JSON.parse(textOf(await h.call("tabs_context", { createIfEmpty: true })));
+    const ctx = JSON.parse(textOf(await h.call("tabs_context", { createIfEmpty: true, name: "E2E" })));
     assert.equal(ctx.availableTabs.length, 1);
     assert.ok(Number.isInteger(ctx.windowId));
   });
