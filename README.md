@@ -1,5 +1,8 @@
 # Claude Code Bridge for Firefox
 
+[![Mozilla Add-on version](https://img.shields.io/amo/v/claude-code-bridge-for-firefox?logo=firefoxbrowser&logoColor=white&label=Firefox%20add-on)](https://addons.mozilla.org/firefox/addon/claude-code-bridge-for-firefox/)
+[![Mozilla Add-on users](https://img.shields.io/amo/users/claude-code-bridge-for-firefox)](https://addons.mozilla.org/firefox/addon/claude-code-bridge-for-firefox/)
+
 Let Claude Code drive your everyday Firefox: open tabs, click, type, read pages, fill forms, take screenshots, and read console and network logs.
 
 It works in your real profile, with your logins. Read [Safety](#safety) before you use it on sites that matter.
@@ -8,24 +11,23 @@ It works in your real profile, with your logins. Read [Safety](#safety) before y
 
 You need Firefox 140 or newer and Node 20 or newer, on macOS, Linux or Windows. On Linux, the Snap and Flatpak builds of Firefox are not supported. [Zen](https://zen-browser.app/) works too; see [Zen](#zen).
 
-1. **Add-on.** Install [Claude Code Bridge for Firefox](https://addons.mozilla.org/firefox/addon/claude-code-bridge-for-firefox/) from addons.mozilla.org.
-2. **Bridge.** Run:
+1. Install [Claude Code Bridge for Firefox](https://addons.mozilla.org/firefox/addon/claude-code-bridge-for-firefox/) from addons.mozilla.org.
+2. Install the bridge:
    ```bash
    npx @llyfn/claude-in-firefox install
    ```
    This registers the bridge with Firefox and adds a `firefox` MCP server to Claude Code. Add `--no-claude` to skip the Claude Code step. Run it from your home folder, not inside a project: npx puts that project's `node_modules/.bin` first on PATH, where a package could stand in for `node`.
-3. **Use it.** Start a new Claude Code session and ask it to use Firefox.
+3. Start a new Claude Code session and ask it to use Firefox.
 
 ## How it works
 
-```
-Claude Code ──▶ claude-firefox mcp ──socket or pipe──▶ native host ──native messaging──▶ add-on
-```
+Claude Code can't talk to an add-on directly, so the bridge runs on your computer and passes messages between the two.
 
-- Each Claude Code session gets its own Firefox window, opened behind yours. It can only touch tabs in that window, plus popup windows opened from them (Firefox 151 or newer; in older versions, popups stay out of Claude's reach). Zen works differently; see [Zen](#zen).
-- The window title, and the tab group when tab groups are on, name the session, for example `Claude · d42a`, and add `working` while Claude is acting or `stopped` after you press Stop.
-- A violet glow and a cursor show which tab Claude is working in.
-- On Windows the two halves of the bridge talk over a named pipe. Before using the pipe, the MCP server checks that the process at the other end holds a key that only your user account can read.
+Each Claude Code session gets its own Firefox window, opened behind yours. Claude can only touch the tabs in that window and the popup windows they open. Before Firefox 151, popups stay out of its reach. [Zen](#zen) works a little differently.
+
+The window title names the session, for example `Claude · d42a`. It adds `working` while Claude is acting and `stopped` after you press Stop. If you use tab groups, the group has the same name. The tab Claude is working in has a violet glow and a second cursor.
+
+[docs/design.md](docs/design.md) explains the internals.
 
 ## Tools
 

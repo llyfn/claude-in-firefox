@@ -1,5 +1,11 @@
 # Contributing
 
+Bug reports and ideas are welcome as [issues](https://github.com/llyfn/claude-in-firefox/issues). Report security problems privately, as described in [SECURITY.md](SECURITY.md).
+
+Pull requests from outside the project aren't accepted. This is a small project with one maintainer, and the add-on acts in people's logged-in browsers, so I prefer to write and test changes myself. If you have already fixed something in a fork, link to it in an issue.
+
+A good bug report says which browser and version you use (Firefox or Zen), your operating system, the add-on version, what you asked Claude to do, and what happened instead.
+
 ## Development
 
 Development needs Node 22.22 or newer.
@@ -16,7 +22,8 @@ npm run build                          # package the add-on into web-ext-artifac
 - **e2e** needs Firefox Developer Edition and a prior `npm run install-host -- --no-claude`. On Linux, set `FIREFOX_BIN` to its path. Don't run e2e while another Firefox has the add-on installed, because only one native host can run at a time.
 - **Unsigned builds** need Developer Edition or Nightly with `xpinstall.signatures.required` set to `false`. Install the `.zip` from `web-ext-artifacts/` through `about:addons` → gear menu → *Install Add-on From File…*.
 - After you change anything under `host/src`, run `npm run install-host` again.
-- **Design notes** are in [`docs/superpowers/specs/`](docs/superpowers/specs/).
+- [docs/design.md](docs/design.md) explains how the parts fit together and why. Update it when a change makes it wrong.
+- The e2e tests don't run in Zen. Try changes to sessions, windows or tab groups there by hand.
 
 ## Releasing (maintainers)
 
