@@ -2,7 +2,7 @@
 
 Bug reports and ideas are welcome as [issues](https://github.com/llyfn/claude-in-firefox/issues). Report security problems privately, as described in [SECURITY.md](SECURITY.md).
 
-Pull requests from outside the project aren't accepted. The add-on acts in people's logged-in browsers, and changes need checking in Zen as well as Firefox, so the maintainer writes and tests them. If you have already fixed something in a fork, link to it in an issue.
+Please start with an issue rather than a pull request; only collaborators can open pull requests. If you already have a fix in a fork, link to it in the issue.
 
 A good bug report says which browser and version you use (Firefox or Zen), your operating system, the add-on version, what you asked Claude to do, and what happened instead.
 

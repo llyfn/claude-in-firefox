@@ -37,7 +37,7 @@ Windows has no such folder permission for named pipes, and any local user can li
 
 ## Sessions
 
-A session may only touch tabs it owns.
+A session may only touch tabs it owns. Firefox and Zen are both fully supported, so every change to sessions, windows or tab groups has to work in both.
 
 - **Firefox:** the session owns its window and every tab in it. The tab group is only a label.
 - **Zen:** Zen copies tabs into every normal window, so a separate window would contain the user's tabs. The session owns a tab group in the user's window instead.
