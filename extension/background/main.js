@@ -31,9 +31,17 @@ presence.install();
 api.tabs.onCreated.addListener((tab) => {
   sessions.adoptOpened(tab).catch(() => {});
 });
-// Also reports pages opened from a tab in another window, such as popups, whose tabs have no openerTabId.
-api.webNavigation.onCreatedNavigationTarget.addListener(({ tabId, sourceTabId }) => {
-  api.tabs.get(tabId).then((tab) => (tab.openerTabId == null ? sessions.adoptOpened(tab, sourceTabId) : undefined)).catch(() => {});
+// Names the opener of a popup window, whose tab has no openerTabId. It also fires for links the user opens in a new tab or window.
+api.webNavigation.onCreatedNavigationTarget.addListener(async ({ tabId, sourceTabId }) => {
+  try {
+    const tab = await api.tabs.get(tabId);
+    if (tab.openerTabId != null) return;
+    await sessions.adoptOpened(tab, sourceTabId);
+    // A popup its opener writes into loads no document that would ask for this state.
+    await presence.refreshTab(tab);
+  } catch {
+    // The tab closed first.
+  }
 });
 api.tabs.onRemoved.addListener((tabId) => dialogs.removeTab(tabId));
 api.windows.onRemoved.addListener((windowId) => {
