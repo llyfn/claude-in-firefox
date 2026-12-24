@@ -694,6 +694,21 @@ describe("grouped sessions", () => {
     assert.deepEqual([...groups.values()].map((g) => g.title), [ID, OTHER].map((id) => `Checkout tests · ${id.slice(0, 4)} · working`));
   });
 
+  test("a session whose name holds another session's ID keeps its group when group IDs change", async () => {
+    const { api, sessions, tabs, groups } = setup();
+    const own = (await sessions.context(OTHER, { createIfEmpty: true })).availableTabs.map((t) => t.tabId);
+    await sessions.setName(OTHER, `Claude · ${ID.slice(0, 4)}`);
+    const mine = (await sessions.context(ID, { createIfEmpty: true })).availableTabs.map((t) => t.tabId);
+    for (const [id, group] of [...groups]) {
+      groups.delete(id);
+      groups.set(id + 1000, group);
+      for (const tab of tabs.values()) if (tab.groupId === id) tab.groupId = id + 1000;
+    }
+    const reloaded = createSessions(api, { grouped: true });
+    assert.deepEqual((await reloaded.context(ID)).availableTabs.map((t) => t.tabId), mine);
+    assert.deepEqual((await reloaded.context(OTHER)).availableTabs.map((t) => t.tabId), own);
+  });
+
   test("a failed join keeps the existing group, so the session's other tabs stay its own", async () => {
     const { api, sessions, tabs } = setup();
     const own = (await sessions.context(ID, { createIfEmpty: true })).availableTabs[0].tabId;
