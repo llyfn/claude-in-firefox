@@ -1,7 +1,7 @@
 import test, { describe } from "node:test";
 import assert from "node:assert/strict";
 import { createPresence } from "../../extension/background/presence.js";
-import { NEEDS_GROUPS_MESSAGE, NO_SESSION_MESSAGE, STATUS_NAME_MESSAGE, cleanName, createSessions } from "../../extension/background/sessions.js";
+import { NEEDS_GROUPS_MESSAGE, NO_SESSION_MESSAGE, cleanName, createSessions } from "../../extension/background/sessions.js";
 import { tabTools } from "../../extension/background/tools/tabs.js";
 
 function fakeApi({ groups: groupsEnabled = true, noGroupApi = false } = {}) {
@@ -101,8 +101,8 @@ test("createIfEmpty opens one unfocused window with a blank tab, labelled and re
   const ctx = await sessions.context(ID, { createIfEmpty: true });
   assert.deepEqual(ctx, { availableTabs: [{ tabId: 1, title: "", url: "about:blank" }], windowId: 10 });
   assert.equal(windows.get(10).focused, false);
-  assert.equal(windows.get(10).titlePreface, "Claude · abcd — ");
-  assert.deepEqual([...groups.values()].map((g) => [g.title, g.color]), [["Claude · abcd", "orange"]]);
+  assert.equal(windows.get(10).titlePreface, "⏳ Claude · abcd — ");
+  assert.deepEqual([...groups.values()].map((g) => [g.title, g.color]), [["⏳ Claude · abcd", "orange"]]);
   assert.deepEqual(values.get("10:claudeSession"), { sessionId: ID, role: "main", stopped: false, groupId: 100, name: "" });
   assert.equal((await sessions.context(ID, { createIfEmpty: true })).availableTabs.length, 1);
   assert.equal(windows.size, 1);
@@ -164,7 +164,7 @@ test("sessions work when tab groups are disabled", async () => {
   const { api, windows } = fakeApi({ groups: false });
   const sessions = createSessions(api);
   const ctx = await sessions.context(ID, { createIfEmpty: true });
-  assert.equal(windows.get(ctx.windowId).titlePreface, "Claude · abcd — ");
+  assert.equal(windows.get(ctx.windowId).titlePreface, "⏳ Claude · abcd — ");
   const tab = await sessions.createTab(ID);
   assert.equal((await sessions.ownedTab(ID, tab.id)).id, tab.id);
 });
@@ -286,56 +286,52 @@ test("tabs opened in the session's window from a session tab join its group", as
   assert.equal(tabs.get(child.id).groupId, tabs.get(1).groupId);
 });
 
-test("status and stop state change the label, and a stopped session keeps the stopped label", async () => {
+test("status and stop state change the label, and a stopped session keeps the stopped mark", async () => {
   const { api, windows, groups, values } = fakeApi();
   const sessions = createSessions(api);
   const ctx = await sessions.context(ID, { createIfEmpty: true });
   const group = () => [...groups.values()][0].title;
   await sessions.setStatus(ID, "busy");
-  assert.equal(group(), "Claude · abcd · working");
-  assert.equal(windows.get(ctx.windowId).titlePreface, "Claude · abcd · working — ");
+  assert.equal(group(), "⏳ Claude · abcd");
+  assert.equal(windows.get(ctx.windowId).titlePreface, "⏳ Claude · abcd — ");
   await sessions.setStopped(ID, true);
-  assert.equal(group(), "Claude · abcd · stopped");
+  assert.equal(group(), "🛑 Claude · abcd");
   assert.equal(values.get(`${ctx.windowId}:claudeSession`).stopped, true);
   await sessions.setStatus(ID, "idle");
-  assert.equal(group(), "Claude · abcd · stopped");
+  assert.equal(group(), "🛑 Claude · abcd");
   await sessions.setStopped(ID, false);
-  assert.equal(group(), "Claude · abcd");
+  assert.equal(group(), "✅ Claude · abcd");
 });
 
-test("a name comes first in the window title and group, before the session's ID and status, and can be removed", async () => {
+test("a name sits between the status mark and the session's ID in the window title and group, and can be removed", async () => {
   const { api, windows, groups } = fakeApi();
   const sessions = createSessions(api);
   const { tabs_context } = tabTools({ api, sessions });
   const group = () => [...groups.values()][0].title;
   await tabs_context.run({ sessionId: ID, args: { createIfEmpty: true, name: "  Checkout\n tests " } });
-  assert.equal(group(), "Checkout tests · abcd");
-  assert.equal([...windows.values()][0].titlePreface, "Checkout tests · abcd — ");
+  assert.equal(group(), "⏳ Checkout tests · abcd");
+  assert.equal([...windows.values()][0].titlePreface, "⏳ Checkout tests · abcd — ");
   await sessions.setStatus(ID, "busy");
-  assert.equal(group(), "Checkout tests · abcd · working");
+  assert.equal(group(), "⏳ Checkout tests · abcd");
   await tabs_context.run({ sessionId: ID, args: {} });
-  assert.equal(group(), "Checkout tests · abcd · working");
+  assert.equal(group(), "⏳ Checkout tests · abcd");
   await tabs_context.run({ sessionId: ID, args: { name: "" } });
-  assert.equal(group(), "Claude · abcd · working");
+  assert.equal(group(), "⏳ Claude · abcd");
 });
 
-test("a named session that is stopped says so after its name", async () => {
+test("a named session that is stopped shows the stopped mark", async () => {
   const { api, groups } = fakeApi();
   const sessions = createSessions(api);
   await sessions.context(ID, { createIfEmpty: true });
   await sessions.setName(ID, "Checkout tests");
   await sessions.setStopped(ID, true);
-  assert.equal([...groups.values()][0].title, "Checkout tests · abcd · stopped");
+  assert.equal([...groups.values()][0].title, "🛑 Checkout tests · abcd");
 });
 
-test("a name that reads as a status is refused before a window opens, even with invisible characters in it", async () => {
-  const { api, windows } = fakeApi();
-  const { tabs_context } = tabTools({ api, sessions: createSessions(api) });
-  for (const name of ["stopped", " Working\n", "stop\u200bped", "Claude · stopped", "\u202estopped"]) {
-    await assert.rejects(tabs_context.run({ sessionId: ID, args: { createIfEmpty: true, name } }), { message: STATUS_NAME_MESSAGE });
-  }
-  assert.equal(windows.size, 0);
-  assert.equal(cleanName("Stopped\u202e jobs\u0000 report"), "Stopped jobs report");
+test("a name loses status marks and invisible characters but may say working or stopped", () => {
+  assert.equal(cleanName(" 🛑\ufe0f Stopped\u202e jobs\u0000 re⏳port ✅"), "Stopped jobs report");
+  assert.equal(cleanName("🛑"), "");
+  assert.equal(cleanName("\ud83d✅\uded1 Fake"), "Fake");
 });
 
 test("naming a session while it closes leaves no label or saved value behind", async () => {
@@ -364,7 +360,7 @@ test("a name without a window opens none and is not kept", async () => {
   assert.match(await tabs_context.run({ sessionId: ID, args: { name: "Checkout tests" } }), /createIfEmpty: true/);
   assert.equal(windows.size, 0);
   await sessions.context(ID, { createIfEmpty: true });
-  assert.equal([...groups.values()][0].title, "Claude · abcd");
+  assert.equal([...groups.values()][0].title, "⏳ Claude · abcd");
 });
 
 test("a long name is cut to 40 characters without splitting an emoji", async () => {
@@ -372,7 +368,7 @@ test("a long name is cut to 40 characters without splitting an emoji", async () 
   const sessions = createSessions(api);
   await sessions.context(ID, { createIfEmpty: true });
   await sessions.setName(ID, cleanName("🦊".repeat(41)));
-  assert.equal([...groups.values()][0].title, `${"🦊".repeat(39)}… · abcd`);
+  assert.equal([...groups.values()][0].title, `⏳ ${"🦊".repeat(39)}… · abcd`);
 });
 
 test("tab changes since the last report are described once", async () => {
@@ -429,7 +425,7 @@ test("a failing window value save does not leave the session half-built", async 
   api.sessions.setWindowValue = async () => { throw new Error("nope"); };
   const sessions = createSessions(api);
   const ctx = await sessions.context(ID, { createIfEmpty: true });
-  assert.equal(windows.get(ctx.windowId).titlePreface, "Claude · abcd — ");
+  assert.equal(windows.get(ctx.windowId).titlePreface, "⏳ Claude · abcd — ");
 });
 
 test("closing the main window also clears the popup windows' values", async () => {
@@ -601,7 +597,7 @@ describe("grouped sessions", () => {
     assert.equal(tab.active, false);
     assert.equal(tabs.get(mine.id).active, true);
     assert.equal(tabs.get(mine.id).groupId, -1);
-    assert.deepEqual([...groups.values()].map((g) => g.title), ["Claude · abcd"]);
+    assert.deepEqual([...groups.values()].map((g) => g.title), ["⏳ Claude · abcd"]);
     assert.equal(windows.size, 1);
     assert.equal(windows.get(user).titlePreface, "");
     assert.deepEqual(values.get(`${user}:claudeSession:${ID}`), { sessionId: ID, role: "main", stopped: false, groupId: 100, name: "" });
@@ -643,7 +639,7 @@ describe("grouped sessions", () => {
     groups.clear();
     const tab = await sessions.createTab(ID);
     assert.equal((await sessions.ownedTab(ID, tab.id)).id, tab.id);
-    assert.deepEqual([...groups.values()].map((g) => g.title), ["Claude · abcd"]);
+    assert.deepEqual([...groups.values()].map((g) => g.title), ["⏳ Claude · abcd"]);
   });
 
   test("without tab groups no session starts and no tab is left behind", async () => {
@@ -691,7 +687,22 @@ describe("grouped sessions", () => {
       assert.deepEqual((await reloaded.context(id)).availableTabs.map((t) => t.tabId), own.get(id));
       await reloaded.setStatus(id, "busy");
     }
-    assert.deepEqual([...groups.values()].map((g) => g.title), [ID, OTHER].map((id) => `Checkout tests · ${id.slice(0, 4)} · working`));
+    assert.deepEqual([...groups.values()].map((g) => g.title), [ID, OTHER].map((id) => `⏳ Checkout tests · ${id.slice(0, 4)}`));
+  });
+
+  test("an idle and a stopped session are recovered by title when group IDs change", async () => {
+    for (const [mark, change] of [["✅", (s) => s.setStatus(ID, "idle")], ["🛑", (s) => s.setStopped(ID, true)]]) {
+      const { api, sessions, tabs, groups } = setup();
+      const mine = (await sessions.context(ID, { createIfEmpty: true })).availableTabs.map((t) => t.tabId);
+      await change(sessions);
+      const [[id, group]] = [...groups];
+      assert.equal(group.title, `${mark} Claude · ${ID.slice(0, 4)}`);
+      groups.delete(id);
+      groups.set(id + 1000, group);
+      for (const tab of tabs.values()) if (tab.groupId === id) tab.groupId = id + 1000;
+      const reloaded = createSessions(api, { grouped: true });
+      assert.deepEqual((await reloaded.context(ID))?.availableTabs.map((t) => t.tabId), mine);
+    }
   });
 
   test("a session whose name holds another session's ID keeps its group when group IDs change", async () => {
@@ -726,8 +737,8 @@ describe("grouped sessions", () => {
     await sessions.context(twin, { createIfEmpty: true });
     const [first, second] = [...groups.keys()];
     // The twin's group comes first in the window, under the same short name.
-    groups.set(first, { ...groups.get(first), title: "Claude · abcd" });
-    groups.set(second, { ...groups.get(second), title: "Claude · abcd" });
+    groups.set(first, { ...groups.get(first), title: "⏳ Claude · abcd" });
+    groups.set(second, { ...groups.get(second), title: "⏳ Claude · abcd" });
     const reordered = new Map([[second, groups.get(second)], [first, groups.get(first)]]);
     groups.clear();
     for (const [id, g] of reordered) groups.set(id, g);

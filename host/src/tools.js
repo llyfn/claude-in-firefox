@@ -9,7 +9,7 @@ export const TOOLS = [
       type: "object",
       properties: {
         createIfEmpty: { type: "boolean", description: "Open the session's window with a blank tab if this session has none yet." },
-        name: { type: "string", description: "What this session is working on, in two to four words, for example \"Checkout tests\". Shown first in the tab group's title and, outside Zen, the window's, so put the telling word first. Cut at 40 characters. Pass it again to change it, or \"\" to remove it." },
+        name: { type: "string", description: "What this session is working on, in two to four words, for example \"Checkout tests\". Shown after the status mark in the tab group's title and, outside Zen, the window's. Long titles are cut off, so put the telling word first. Cut at 40 characters. Pass it again to change it, or \"\" to remove it." },
       },
     },
   },

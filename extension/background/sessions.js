@@ -1,15 +1,15 @@
 const COLORS = ["orange", "blue", "green", "purple", "cyan", "pink", "yellow", "red"];
 const KEY = "claudeSession";
 const MAX_NAME_CHARS = 40;
-const STATUS_SUFFIX = { new: "", busy: " · working", idle: "" };
+// Each is drawn as an emoji without a variation selector, so all have the same width. A session starts during a call, so a new one is working.
+const MARKS = { new: "⏳", busy: "⏳", idle: "✅", stopped: "🛑" };
 export const NO_SESSION_MESSAGE = "This session has no window yet. Call tabs_context with createIfEmpty: true first.";
-export const STATUS_NAME_MESSAGE = 'tabs_context: name cannot be "working" or "stopped", which the title uses for the session\'s status.';
 export const NEEDS_GROUPS_MESSAGE = "Claude sessions in this browser need tab groups. Set browser.tabs.groups.enabled to true in about:config.";
 
-// Invisible format characters could reorder the title or disguise a status word.
+// A mark in a name could pass for the session's status, and invisible format characters could reorder the title.
+// Halves of a surrogate pair go first, because removing what stands between them would join them into a mark.
 export function cleanName(text) {
-  const name = text.replace(/\p{Cf}/gu, "").replace(/[\p{Cc}\s]+/gu, " ").trim();
-  if (/(^|·) ?(working|stopped) ?($|·)/i.test(name)) throw new Error(STATUS_NAME_MESSAGE);
+  const name = text.replace(/[\p{Cf}\p{Cs}]/gu, "").replace(/(?:✅|⏳|🛑)\uFE0F?/gu, "").replace(/[\p{Cc}\s]+/gu, " ").trim();
   const chars = [...name];
   return chars.length > MAX_NAME_CHARS ? `${chars.slice(0, MAX_NAME_CHARS - 1).join("").trimEnd()}…` : name;
 }
@@ -22,9 +22,9 @@ export function createSessions(api, { onLoaded = () => {}, grouped = false } = {
   let opening = Promise.resolve();
   let nextColor = 0;
 
-  // Tab groups show about 10em of their title, so the name comes first. The ID keeps equal names apart when recovery looks for a title.
+  // Tab groups show about 10em of their title, so the mark and the name come first. The ID keeps equal names apart when recovery looks for a title.
   const titleOf = (rec) => `${rec.name || "Claude"} · ${rec.id.slice(0, 4)}`;
-  const labelOf = (rec) => `${titleOf(rec)}${rec.stopped ? " · stopped" : STATUS_SUFFIX[rec.status]}`;
+  const labelOf = (rec) => `${rec.stopped ? MARKS.stopped : MARKS[rec.status]} ${titleOf(rec)}`;
 
   // Firefox may leave the tab group APIs undefined instead of rejecting when groups are disabled.
   const groupCall = (fn) => Promise.resolve().then(fn);
@@ -96,7 +96,7 @@ export function createSessions(api, { onLoaded = () => {}, grouped = false } = {
     }
     if (rec.main == null) return null;
     const groups = await groupCall(() => api.tabGroups.query({ windowId: rec.main })).catch(() => []);
-    const titles = [...Object.values(STATUS_SUFFIX), " · stopped"].map((suffix) => titleOf(rec) + suffix);
+    const titles = Object.values(MARKS).map((mark) => `${mark} ${titleOf(rec)}`);
     // The title only holds part of the session ID, so the saved group ID comes first.
     const group = groups.find((g) => g.id === savedGroupId) ?? groups.find((g) => titles.includes(g.title));
     rec.groupId = group?.id ?? null;
