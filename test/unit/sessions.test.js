@@ -1,7 +1,7 @@
 import test, { describe } from "node:test";
 import assert from "node:assert/strict";
 import { createPresence } from "../../extension/background/presence.js";
-import { NEEDS_GROUPS_MESSAGE, NO_SESSION_MESSAGE, createSessions } from "../../extension/background/sessions.js";
+import { NEEDS_GROUPS_MESSAGE, NO_SESSION_MESSAGE, STATUS_NAME_MESSAGE, cleanName, createSessions } from "../../extension/background/sessions.js";
 import { tabTools } from "../../extension/background/tools/tabs.js";
 
 function fakeApi({ groups: groupsEnabled = true, noGroupApi = false } = {}) {
@@ -303,20 +303,58 @@ test("status and stop state change the label, and a stopped session keeps the st
   assert.equal(group(), "Claude · abcd");
 });
 
-test("a name follows the session's tag in the window title and group, keeps the status last, and can be removed", async () => {
+test("a name comes first in the window title and group, before the session's ID and status, and can be removed", async () => {
   const { api, windows, groups } = fakeApi();
   const sessions = createSessions(api);
   const { tabs_context } = tabTools({ api, sessions });
   const group = () => [...groups.values()][0].title;
   await tabs_context.run({ sessionId: ID, args: { createIfEmpty: true, name: "  Checkout\n tests " } });
-  assert.equal(group(), "Claude · abcd · Checkout tests");
-  assert.equal([...windows.values()][0].titlePreface, "Claude · abcd · Checkout tests — ");
+  assert.equal(group(), "Checkout tests · abcd");
+  assert.equal([...windows.values()][0].titlePreface, "Checkout tests · abcd — ");
   await sessions.setStatus(ID, "busy");
-  assert.equal(group(), "Claude · abcd · Checkout tests · working");
+  assert.equal(group(), "Checkout tests · abcd · working");
   await tabs_context.run({ sessionId: ID, args: {} });
-  assert.equal(group(), "Claude · abcd · Checkout tests · working");
+  assert.equal(group(), "Checkout tests · abcd · working");
   await tabs_context.run({ sessionId: ID, args: { name: "" } });
   assert.equal(group(), "Claude · abcd · working");
+});
+
+test("a named session that is stopped says so after its name", async () => {
+  const { api, groups } = fakeApi();
+  const sessions = createSessions(api);
+  await sessions.context(ID, { createIfEmpty: true });
+  await sessions.setName(ID, "Checkout tests");
+  await sessions.setStopped(ID, true);
+  assert.equal([...groups.values()][0].title, "Checkout tests · abcd · stopped");
+});
+
+test("a name that reads as a status is refused before a window opens, even with invisible characters in it", async () => {
+  const { api, windows } = fakeApi();
+  const { tabs_context } = tabTools({ api, sessions: createSessions(api) });
+  for (const name of ["stopped", " Working\n", "stop\u200bped", "Claude · stopped", "\u202estopped"]) {
+    await assert.rejects(tabs_context.run({ sessionId: ID, args: { createIfEmpty: true, name } }), { message: STATUS_NAME_MESSAGE });
+  }
+  assert.equal(windows.size, 0);
+  assert.equal(cleanName("Stopped\u202e jobs\u0000 report"), "Stopped jobs report");
+});
+
+test("naming a session while it closes leaves no label or saved value behind", async () => {
+  const slow = (fn) => async (...args) => {
+    await new Promise((resolve) => setTimeout(resolve, 1));
+    const result = await fn(...args);
+    await new Promise((resolve) => setTimeout(resolve, 1));
+    return result;
+  };
+  for (let delay = 0; delay < 14; delay++) {
+    const { api, windows, groups, values } = fakeApi();
+    const sessions = createSessions(api);
+    await sessions.context(ID, { createIfEmpty: true });
+    for (const area of [api.windows, api.tabs, api.tabGroups, api.sessions]) for (const key of Object.keys(area)) area[key] = slow(area[key]);
+    const naming = tabTools({ api, sessions }).tabs_context.run({ sessionId: ID, args: { name: "Checkout tests" } });
+    await new Promise((resolve) => setTimeout(resolve, delay));
+    await Promise.all([sessions.close(ID), naming.catch(() => {})]);
+    assert.deepEqual([[...windows.values()][0].titlePreface, [...groups.values()][0].title, values.size], ["", "", 0], `closed after ${delay} ms`);
+  }
 });
 
 test("a name without a window opens none and is not kept", async () => {
@@ -333,8 +371,8 @@ test("a long name is cut to 40 characters without splitting an emoji", async () 
   const { api, groups } = fakeApi();
   const sessions = createSessions(api);
   await sessions.context(ID, { createIfEmpty: true });
-  await sessions.setName(ID, "🦊".repeat(41));
-  assert.equal([...groups.values()][0].title, `Claude · abcd · ${"🦊".repeat(39)}…`);
+  await sessions.setName(ID, cleanName("🦊".repeat(41)));
+  assert.equal([...groups.values()][0].title, `${"🦊".repeat(39)}… · abcd`);
 });
 
 test("tab changes since the last report are described once", async () => {
@@ -653,7 +691,7 @@ describe("grouped sessions", () => {
       assert.deepEqual((await reloaded.context(id)).availableTabs.map((t) => t.tabId), own.get(id));
       await reloaded.setStatus(id, "busy");
     }
-    assert.deepEqual([...groups.values()].map((g) => g.title), [ID, OTHER].map((id) => `Claude · ${id.slice(0, 4)} · Checkout tests · working`));
+    assert.deepEqual([...groups.values()].map((g) => g.title), [ID, OTHER].map((id) => `Checkout tests · ${id.slice(0, 4)} · working`));
   });
 
   test("a failed join keeps the existing group, so the session's other tabs stay its own", async () => {

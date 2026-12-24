@@ -1,3 +1,4 @@
+import { cleanName } from "../sessions.js";
 import { framesSettled, tabShowing, waitForNavigation } from "../navigation.js";
 
 const NAVIGATION_TIMEOUT_MS = 15_000;
@@ -10,8 +11,9 @@ export function tabTools({ api, sessions }) {
     tabs_context: {
       tabScoped: false,
       async run({ sessionId, args }) {
+        const name = typeof args.name === "string" ? cleanName(args.name) : null;
         const context = await sessions.context(sessionId, { createIfEmpty: args.createIfEmpty === true });
-        if (context && typeof args.name === "string") await sessions.setName(sessionId, args.name);
+        if (context && name != null) await sessions.setName(sessionId, name);
         return context ? JSON.stringify(context) : "This session has no window yet. Call tabs_context with createIfEmpty: true to create one.";
       },
     },
