@@ -4,8 +4,14 @@ const point = (description) => ({ type: "array", items: { type: "number" }, minI
 export const TOOLS = [
   {
     name: "tabs_context",
-    description: "List the tabs in this session's Firefox window. Call this first in every conversation to learn which tab IDs you may use. Each Claude Code session gets its own window, and tabs outside it cannot be controlled. Pass createIfEmpty: true to open the window (with one blank tab) when this session has none yet. Later results end with a \"Tabs changed\" line when tabs open or close in the window.",
-    inputSchema: { type: "object", properties: { createIfEmpty: { type: "boolean", description: "Open the session's window with a blank tab if this session has none yet." } } },
+    description: "List the tabs in this session's Firefox window. Call this first in every conversation to learn which tab IDs you may use. Each Claude Code session gets its own window, and tabs outside it cannot be controlled. Pass createIfEmpty: true to open the window (with one blank tab) when this session has none yet. Later results end with a \"Tabs changed\" line when tabs open or close in the window. Pass name so the user can tell this session's window and tab group from others.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        createIfEmpty: { type: "boolean", description: "Open the session's window with a blank tab if this session has none yet." },
+        name: { type: "string", description: "What this session is working on, in two to four words, for example \"Checkout tests\". Shown first in the tab group's title and, outside Zen, the window's, so put the telling word first. Cut at 40 characters. Pass it again to change it, or \"\" to remove it." },
+      },
+    },
   },
   {
     name: "tabs_create",

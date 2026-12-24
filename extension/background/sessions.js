@@ -1,8 +1,18 @@
 const COLORS = ["orange", "blue", "green", "purple", "cyan", "pink", "yellow", "red"];
 const KEY = "claudeSession";
+const MAX_NAME_CHARS = 40;
 const STATUS_SUFFIX = { new: "", busy: " · working", idle: "" };
 export const NO_SESSION_MESSAGE = "This session has no window yet. Call tabs_context with createIfEmpty: true first.";
+export const STATUS_NAME_MESSAGE = 'tabs_context: name cannot be "working" or "stopped", which the title uses for the session\'s status.';
 export const NEEDS_GROUPS_MESSAGE = "Claude sessions in this browser need tab groups. Set browser.tabs.groups.enabled to true in about:config.";
+
+// Invisible format characters could reorder the title or disguise a status word.
+export function cleanName(text) {
+  const name = text.replace(/\p{Cf}/gu, "").replace(/[\p{Cc}\s]+/gu, " ").trim();
+  if (/(^|·) ?(working|stopped) ?($|·)/i.test(name)) throw new Error(STATUS_NAME_MESSAGE);
+  const chars = [...name];
+  return chars.length > MAX_NAME_CHARS ? `${chars.slice(0, MAX_NAME_CHARS - 1).join("").trimEnd()}…` : name;
+}
 
 // A grouped session lives in a tab group of the user's window and owns only the tabs in that group, plus its popup windows.
 export function createSessions(api, { onLoaded = () => {}, grouped = false } = {}) {
@@ -12,14 +22,15 @@ export function createSessions(api, { onLoaded = () => {}, grouped = false } = {
   let opening = Promise.resolve();
   let nextColor = 0;
 
-  const tagOf = (sessionId) => `Claude · ${sessionId.slice(0, 4)}`;
-  const labelOf = (rec) => `${tagOf(rec.id)}${rec.stopped ? " · stopped" : STATUS_SUFFIX[rec.status]}`;
+  // Tab groups show about 10em of their title, so the name comes first. The ID keeps equal names apart when recovery looks for a title.
+  const titleOf = (rec) => `${rec.name || "Claude"} · ${rec.id.slice(0, 4)}`;
+  const labelOf = (rec) => `${titleOf(rec)}${rec.stopped ? " · stopped" : STATUS_SUFFIX[rec.status]}`;
 
   // Firefox may leave the tab group APIs undefined instead of rejecting when groups are disabled.
   const groupCall = (fn) => Promise.resolve().then(fn);
 
   function newRecord(sessionId) {
-    return { id: sessionId, main: null, windows: new Set(), grouped: false, groupId: null, color: null, status: "new", stopped: false, known: null };
+    return { id: sessionId, main: null, windows: new Set(), grouped: false, groupId: null, color: null, status: "new", stopped: false, name: "", closed: false, known: null };
   }
 
   const owns = (rec, tab) => rec.windows.has(tab.windowId) && !(rec.grouped && tab.windowId === rec.main && tab.groupId !== rec.groupId);
@@ -30,14 +41,17 @@ export function createSessions(api, { onLoaded = () => {}, grouped = false } = {
   }
 
   async function applyLabel(rec) {
+    if (rec.closed) return;
     const label = labelOf(rec);
     if (!rec.grouped) await api.windows.update(rec.main, { titlePreface: `${label} — ` }).catch(() => {});
-    if (rec.groupId != null) await groupCall(() => api.tabGroups.update(rec.groupId, { title: label, color: rec.color })).catch(() => {});
+    if (rec.groupId != null && !rec.closed) await groupCall(() => api.tabGroups.update(rec.groupId, { title: label, color: rec.color })).catch(() => {});
   }
 
   // Several grouped sessions can share the user's window, so each keeps its own value there.
   const keyOf = (rec, windowId) => (rec.grouped && windowId === rec.main ? `${KEY}:${rec.id}` : KEY);
-  const persist = (rec, windowId) => api.sessions.setWindowValue(windowId, keyOf(rec, windowId), { sessionId: rec.id, role: windowId === rec.main ? "main" : "popup", stopped: rec.stopped, groupId: rec.groupId });
+  const persist = async (rec, windowId) => {
+    if (!rec.closed) await api.sessions.setWindowValue(windowId, keyOf(rec, windowId), { sessionId: rec.id, role: windowId === rec.main ? "main" : "popup", stopped: rec.stopped, groupId: rec.groupId, name: rec.name });
+  };
 
   async function tabsOf(rec) {
     const lists = await Promise.all([...rec.windows].map((windowId) => api.tabs.query({ windowId })));
@@ -75,14 +89,16 @@ export function createSessions(api, { onLoaded = () => {}, grouped = false } = {
           rec.main = win.id;
           rec.grouped = key !== KEY;
           savedGroupId = value.groupId ?? null;
+          rec.name = value.name ?? "";
         }
         if (value.stopped) rec.stopped = true;
       }
     }
     if (rec.main == null) return null;
     const groups = await groupCall(() => api.tabGroups.query({ windowId: rec.main })).catch(() => []);
+    const titles = [...Object.values(STATUS_SUFFIX), " · stopped"].map((suffix) => titleOf(rec) + suffix);
     // The title only holds part of the session ID, so the saved group ID comes first.
-    const group = groups.find((g) => g.id === savedGroupId) ?? groups.find((g) => g.title === tagOf(sessionId) || g.title?.startsWith(`${tagOf(sessionId)} · `));
+    const group = groups.find((g) => g.id === savedGroupId) ?? groups.find((g) => titles.includes(g.title));
     rec.groupId = group?.id ?? null;
     rec.color = group?.color ?? null;
     return rec;
@@ -244,6 +260,14 @@ export function createSessions(api, { onLoaded = () => {}, grouped = false } = {
       await applyLabel(rec);
     },
 
+    async setName(sessionId, name) {
+      const rec = records.get(sessionId);
+      if (!rec || rec.name === name) return;
+      rec.name = name;
+      await persist(rec, rec.main).catch(() => {});
+      await applyLabel(rec);
+    },
+
     async setStatus(sessionId, status) {
       const rec = records.get(sessionId);
       if (!rec || rec.status === status) return;
@@ -280,6 +304,8 @@ export function createSessions(api, { onLoaded = () => {}, grouped = false } = {
       await Promise.all([creating.get(sessionId), recovering.get(sessionId)].map((pending) => pending?.catch(() => {})));
       const rec = records.get(sessionId) ?? (await scan(sessionId));
       if (!rec) return [];
+      // Calls still running must not save or label the session again.
+      rec.closed = true;
       const tabs = await tabsOf(rec).catch(() => []);
       for (const windowId of rec.windows) await api.sessions.removeWindowValue(windowId, keyOf(rec, windowId)).catch(() => {});
       records.delete(sessionId);
