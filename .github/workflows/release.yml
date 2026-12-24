@@ -47,10 +47,16 @@ jobs:
 
       - run: npm run lint
 
-      - name: Check the npm token
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: npm whoami
+      # npm trusts this workflow through OIDC, which only a publish can check. It runs before the add-on is submitted, because
+      # addons.mozilla.org never accepts a version twice. A re-run skips a version that npm already has.
+      - name: Publish to npm
+        run: |
+          spec=$(node -p 'const p = require("./package.json"); `${p.name}@${p.version}`')
+          if [ -n "$(npm view "$spec" version 2>/dev/null)" ]; then
+            echo "$spec is already on npm"
+          else
+            npm publish --provenance --access public
+          fi
 
       # A listed version waits for Mozilla's review, which can outlast any timeout, so the step returns once the upload is accepted.
       - name: Submit to addons.mozilla.org (listed)
@@ -58,11 +64,6 @@ jobs:
           WEB_EXT_API_KEY: ${{ secrets.AMO_JWT_ISSUER }}
           WEB_EXT_API_SECRET: ${{ secrets.AMO_JWT_SECRET }}
         run: npx web-ext sign --source-dir extension --channel listed --amo-metadata amo-metadata.json --approval-timeout 0
-
-      - name: Publish to npm
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: npm publish --provenance --access public
 
       - name: Publish the GitHub release
         env:

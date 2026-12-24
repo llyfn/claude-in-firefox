@@ -31,9 +31,9 @@ npm run build                          # package the add-on into web-ext-artifac
 
 Every release also sends the listing in `amo-metadata.json`, so edit the listing there; changes made on addons.mozilla.org are overwritten. Screenshots and the icon are set in the [Developer Hub](https://addons.mozilla.org/developers/addons).
 
-One-time setup: store three secrets in the repository's `release` environment, for example with `gh secret set NPM_TOKEN --env release`:
-- `AMO_JWT_ISSUER` and `AMO_JWT_SECRET`, the API credentials from <https://addons.mozilla.org/developers/addon/api/key/>;
-- `NPM_TOKEN`, an npm granular access token with read and write access to `@llyfn/claude-in-firefox` and "Bypass two-factor authentication" ticked. Write tokens expire within 90 days, so check it before each release.
+One-time setup:
+- Store `AMO_JWT_ISSUER` and `AMO_JWT_SECRET`, the API credentials from <https://addons.mozilla.org/developers/addon/api/key/>, in the repository's `release` environment, for example with `gh secret set AMO_JWT_SECRET --env release`.
+- In the npm package's settings, add a [trusted publisher](https://docs.npmjs.com/trusted-publishers/) for GitHub Actions with user `llyfn`, repository `claude-in-firefox`, workflow `release.yml` and environment `release`, and allow `npm publish`. npm drops it unless a release succeeds within 2 days, so add it right before one.
 
 Only `v*` tags on `main` can use that environment, and each run waits for a maintainer's approval.
 
@@ -41,6 +41,6 @@ For each release:
 
 1. Bump `version` in both `extension/manifest.json` and `package.json`. addons.mozilla.org won't sign a version twice.
 2. Commit, then push a matching tag, for example `git tag v0.3.0 && git push origin v0.3.0`.
-3. Approve the run in the Actions tab. The workflow then checks that the versions match the tag, runs the tests and lint, checks the npm token, submits the add-on, publishes to npm with provenance, and creates the release.
+3. Approve the run in the Actions tab. The workflow then checks that the versions match the tag, runs the tests and lint, publishes to npm with provenance, submits the add-on, and creates the release. If a step fails before the add-on is submitted, fix the cause and re-run the failed job.
 
 The npm package is live as soon as the run ends, but a new add-on version, and on the first release the listing page itself, reaches users only after Mozilla reviews it. Firefox then updates the add-on on its own, while the bridge changes only when users run the installer again. So each add-on version has to work with older bridges, and each bridge with the add-on version before it.
